@@ -151,3 +151,67 @@ checkpoint and history from the same step. On checkpoint-enabled runs,
 `elapsed_seconds` accumulates active training-loop time across sessions and
 `session_elapsed_seconds` measures the current session. Both exclude downtime
 and setup, including loader replay before training resumes.
+
+## Gradient subspace sanity check
+
+Run a small FP32 CPU analysis on the synthetic train split. The analysis
+reconstructs the split from the YAML and samples the dataset directly.
+
+```bash
+.venv/bin/python scripts/analyze_gradients.py --config configs/adamw_tiny.yaml \
+  --output results/gradient_sanity/task005.json --rank 2 --pairs 4 --batch-size 2 \
+  --sampling-seed 19 --null-seed 23 --null-draws 1024
+```
+
+Repeat `--rank` to compare several candidate ranks in one run. The fresh model
+uses the YAML training seed. To analyze saved weights, pass `--checkpoint`
+with a trusted ReproCore training checkpoint. The analysis YAML must match the
+checkpoint's model configuration, tokenizer, dataset source, ordered documents,
+split seed, validation ratio, and context length. Analysis batching is
+configurable independently. The JSON report records the saved training-data
+settings, including the original training batch size. The analysis reads the
+weights onto CPU and leaves checkpoint and training files untouched. Choose a
+new report path for each run.
+
+For every pair, a local RNG draws two ordered minibatches uniformly without
+replacement from the fixed set of window indices. Subsequent pairs draw
+afresh and can reuse windows. The batches within a pair have disjoint indices.
+Because adjacent windows share a token at the input/target boundary and
+documents can repeat text, the batches can still be statistically dependent.
+The report records the indices and counts shared boundary positions across
+the two batches.
+
+Each forward uses evaluation mode and the Transformer’s mean next-token
+cross-entropy on the dataset’s already shifted targets. A separate autograd
+graph yields gradients for the six attention and MLP projection weights per
+block at the same fixed parameters. The analysis preserves the model’s
+buffers, existing `.grad` fields, and training flags. It performs no optimizer
+steps or clipping.
+
+Each gradient has shape `[out_features, in_features]`. Its left singular
+vectors describe output directions of the gradient as a linear map, so the
+row count sets the ambient dimension. A reduced SVD provides the spectrum
+and the fraction of squared singular-value energy captured by the retained
+vectors. The effective rank is the smaller of the candidate rank and the
+number of singular values above `max(shape) * eps(FP32) * sigma_max`.
+Zero gradients have no resolved subspace and undefined captured energy.
+The report flags near-tied singular values at the truncation boundary, where
+the selected subspace can be sensitive to floating-point perturbations.
+
+The singular values of `U_A.T @ U_B` are the principal-angle cosines. The
+report clamps these to `[0, 1]` and computes angles in radians. The sum of
+squared cosines is the squared projection overlap. Dividing by the smaller
+effective rank gives a similarity of one when the smaller subspace is
+contained in the larger. Chordal distance is the Frobenius distance between
+the two orthogonal projectors divided by `sqrt(2)`.
+
+The null uses independent Gaussian matrices with reduced QR to generate
+uniform random subspaces. Each null distribution matches the ambient dimension
+and effective ranks and is shared across comparisons with that geometry.
+The report records the mean, sample standard deviation, linear empirical
+quantiles at 50%, 95%, and 99%, and theoretical mean squared overlap
+`r_A * r_B / ambient_dimension`. The empirical upper-tail probability is
+`(1 + count(null >= observed)) / (draws + 1)` on the squared-overlap scale.
+The null calibrates overlap against random geometry. Repeated text and
+structure shared across model gradients can also produce overlap. Treat
+the synthetic measurements as a check of the analysis pipeline.
