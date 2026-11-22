@@ -1,12 +1,14 @@
 """Predetermine auditable gradient minibatch pairs from article-local windows."""
 
 import random
+from collections import defaultdict
 from dataclasses import asdict
+from hashlib import sha256
 from typing import Literal
 
-from reprocore.data.wikitext import ArticleDataset, PreparedCorpus
+from reprocore.data.wikitext import SPLITS, ArticleDataset, PreparedCorpus
 
-from .reproducibility import AnalysisSettings
+from .reproducibility import AnalysisSettings, _validate_sampling
 
 SamplingMode = Literal["distinct_documents", "disjoint_windows"]
 
@@ -92,4 +94,102 @@ def make_pair_plan(
             "unique_documents": len(seen_documents),
         },
         "pairs": pairs,
+    }
+
+
+def make_triplet_plan(
+    corpus: PreparedCorpus,
+    *,
+    split: str,
+    batch_size: int,
+    triplet_count: int,
+    seed: int,
+) -> dict:
+    """Draw six (or 3 * batch_size) distinct articles per triplet before analysis."""
+    _validate_sampling(batch_size, triplet_count, seed)
+    if split not in SPLITS or split not in corpus.datasets:
+        raise ValueError(f"unknown official split {split!r}")
+    dataset = corpus.datasets[split]
+    size = 3 * batch_size
+    pool = range(len(dataset.articles))
+    article_records = [article.record() for article in dataset.articles]
+    for key in ("document_id", "full_text_sha256", "retained_text_sha256"):
+        if len({record[key] for record in article_records}) != len(pool):
+            raise ValueError(
+                f"duplicate article identity or content ({key}) in {split}"
+            )
+    if len(pool) < size:
+        raise ValueError(
+            f"triplets require at least {size} distinct articles, got {len(pool)}"
+        )
+
+    rng = random.Random(seed)
+    prior_document_roles = defaultdict(set)
+    seen_indices, seen_contexts = set(), set()
+    triplets = []
+    for triplet_id in range(1, triplet_count + 1):
+        for attempt in range(1, 1025):
+            examples = []
+            for article_index in rng.sample(pool, size):
+                index = rng.choice(dataset.document_indices(article_index))
+                entry = dataset.example_record(index)
+                # The input excludes the final shifted target. EOD only occurs
+                # as that final target, so these bytes encode all input tokens.
+                content = dataset.articles[article_index].content
+                context = content[
+                    entry["token_start"] : entry["token_end_exclusive"] - 1
+                ]
+                entry["context_sha256"] = sha256(context).hexdigest()
+                examples.append(entry)
+            if len({entry["context_sha256"] for entry in examples}) == size:
+                break
+        else:
+            raise ValueError(
+                f"cannot draw triplet {triplet_id} with {size} distinct contexts after 1024 attempts"
+            )
+
+        triplet = {"triplet": triplet_id, "duplicate_context_rejections": attempt - 1}
+        for offset, role in enumerate(("a", "b", "c")):
+            entries = examples[offset * batch_size : (offset + 1) * batch_size]
+            for entry in entries:
+                index, document = entry["index"], entry["document_id"]
+                context_hash = entry["context_sha256"]
+                entry.update(
+                    index_seen_earlier_in_plan=index in seen_indices,
+                    context_seen_earlier_in_plan=context_hash in seen_contexts,
+                    document_roles_in_earlier_triplets=sorted(
+                        prior_document_roles[document]
+                    ),
+                )
+            triplet[f"batch_{role}"] = entries
+        for role in ("a", "b", "c"):
+            for entry in triplet[f"batch_{role}"]:
+                seen_indices.add(entry["index"])
+                seen_contexts.add(entry["context_sha256"])
+                prior_document_roles[entry["document_id"]].add(role)
+        triplets.append(triplet)
+    return {
+        "schema_version": 1,
+        "corpus_fingerprint": corpus.source.corpus_fingerprint,
+        "split": split,
+        "batch_size": batch_size,
+        "triplet_count": triplet_count,
+        "seed": seed,
+        "context_length": corpus.context_length,
+        "document_count": len(pool),
+        "window_count": len(dataset),
+        "protocol": "Uniform ordered draw of distinct articles, then one uniform window per article. "
+        "Redraw the entire triplet if any input contexts have identical bytes. Ranges are "
+        "half-open and include the final target. A and B select; C evaluates. Draw fresh "
+        "triplets with replacement across triplets, including reuse across roles.",
+        "sampling_counts": {
+            "drawn_examples": size * triplet_count,
+            "unique_indices": len(seen_indices),
+            "unique_contexts": len(seen_contexts),
+            "unique_documents": len(prior_document_roles),
+            "duplicate_context_rejections": sum(
+                t["duplicate_context_rejections"] for t in triplets
+            ),
+        },
+        "triplets": triplets,
     }

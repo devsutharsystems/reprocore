@@ -286,3 +286,119 @@ examples. Above-null overlap against an isotropic reference is an exploratory
 measurement. A stronger test would require replication across seeds and
 corpora, initialization and data-matched null controls, and a prespecified
 multiple-comparison analysis.
+
+## Held-out gradient predictive validity
+
+Task 007 tests whether cross-minibatch alignment selects output directions that
+capture more energy in an unseen gradient than the top singular directions of
+the average selection gradient. It reuses the saved Task 006 corpus and
+checkpoints. The checked-in configuration fixes steps 40 and 80, ranks 2 and 4,
+candidate rank 8, two windows per minibatch, 12 triplets, all attention and MLP
+projection matrices, and 32 random draws per observation. The runner uses CPU
+with two intra-op threads and one inter-op thread by default.
+
+```bash
+.venv/bin/python scripts/run_predictive_pilot.py \
+  --config configs/wikitext2_predictive.yaml --corpus-dir data/wikitext-2-raw-v1 \
+  --checkpoint-dir results/task006_final/training/checkpoints \
+  --output-dir results/task007_profile --profile
+
+.venv/bin/python scripts/run_predictive_pilot.py \
+  --config configs/wikitext2_predictive.yaml --corpus-dir data/wikitext-2-raw-v1 \
+  --checkpoint-dir results/task006_final/training/checkpoints \
+  --output-dir results/task007_predictive
+```
+
+Use a fresh output directory. Profile mode measures the first two triplets of
+the same full plan and skips plotting. Both runs read local artifacts and fail
+if a required artifact is missing or the checkpoint is incompatible with the
+prepared corpus.
+
+Each triplet draws six distinct articles from the official validation
+partition, then one uniform article-local window per article. The plan records
+split-qualified article IDs, indices, half-open token ranges including the
+last shifted target, and hashes of both the input context and the full
+example. The sampler redraws a triplet with identical input contexts.
+Task 006's loader screens exact duplicate full articles and retained prefixes.
+Partial text overlap can still occur. The sampler permits article and window
+reuse between triplets, including switching roles. The plan records earlier
+document roles and window and context reuse. For each triplet, all methods
+using selection data share the same A and B. The runner fits every basis
+before extracting C. Both checkpoints use the same plan, and each gradient
+uses a separate graph at fixed FP32 weights in evaluation mode.
+
+For a matrix with `d` output coordinates, let `U_A` and `U_B` contain the
+leading resolved left singular vectors up to the candidate rank. Take the
+thin SVD `U_A.T @ U_B = L diag(cosines) R.T`. The corresponding principal
+directions are `a_i = U_A @ L[:, i]` and `b_i = U_B @ R[:, i]`. Each pair has
+inner product `cosines[i]`, and the sums `a_i + b_i` are mutually orthogonal.
+For a resolved positive cosine, the sum is an eigenvector of
+`U_A @ U_A.T + U_B @ U_B.T` with eigenvalue `1 + cosines[i]`. Thus the
+leading `k` sums maximize the trace of the two candidate projectors over
+rank-`k` prediction projectors. Reduced QR returns an orthonormal basis for
+their span. A joint sign flip leaves the span invariant, and any joint
+rotation within an entirely selected tied block also leaves it invariant.
+
+The gradient SVD resolves singular values above
+`max(shape) * eps(FP32) * sigma_max`. The method uses the effective candidate
+ranks when fewer than the configured number of directions are resolved. It
+records a failure when fewer than `k` aligned directions are available, the candidate cutoff
+cuts a tied gradient singular block, a selected cosine is at or below
+`d * eps(FP32)`, or the cosine gap across `k` is at or below that tolerance.
+This avoids assigning the result to an arbitrary orientation in a degenerate
+block. The energy baseline uses the leading `k` resolved left singular
+directions of `(G_A + G_B) / 2`, with the same SVD and gradient tie checks.
+The optional A-only diagnostic uses the leading directions of `G_A`.
+The geometric control averages scores of seeded Gaussian reduced-QR bases
+with expected capture `k / d`. It reuses the same random bases for a given
+triplet, matrix, and rank across checkpoints.
+
+For any selected basis `U`, the score is
+`||U.T @ G_C||_F^2 / ||G_C||_F^2`. This is the fraction of the held-out
+gradient's squared energy in the span of `U`. Zero or nonfinite held-out
+gradients yield null scores with a recorded reason. The primary matched
+difference subtracts the average-gradient energy baseline from the
+reproducibility score for the same checkpoint, triplet, matrix, and rank.
+
+The output includes the corpus manifest, experiment and sampling plan,
+checkpoint hashes, raw observations in JSON and CSV, matched summary tables
+in JSON and CSV, four figures, and timing and peak RSS. The raw records keep
+selection failures, gradient ranks and norms, A/B capture and alignment,
+and the individual held-out scores and differences. The summaries group by
+rank, checkpoint, projection type, layer, and full matrix name. Groups
+average over their fixed matrix set within each triplet and require valid
+matches for that entire group. Checkpoint changes match the same triplets
+and matrices first. The sample SD and empirical 10th–90th percentiles
+describe triplet variation.
+
+These measurements are exploratory. All three roles use validation windows,
+articles can recur across triplets, and both checkpoints are from one
+training run. The results measure within-partition gradient prediction.
+Independent training runs and a prespecified test partition would be needed
+for confirmatory evidence. Optimizer performance would require a separate
+intervention experiment.
+
+### Pooled-gradient energy comparison
+
+After reviewing the initial exploratory results, Task 007 added a pooled-energy
+baseline. It takes the leading rank-`k` left singular space of the FP32 matrix
+`torch.cat([G_A, G_B], dim=1)`. This gives the leading eigenspace of
+`G_A @ G_A.T + G_B @ G_B.T` and preserves energy from opposite-signed gradients.
+It uses the same A/B minibatches, rank budget, numerical-rank rule, and SVD
+cutoff checks as the other energy methods. If one gradient is zero, the other
+can supply the basis. Nonfinite gradients, insufficient pooled rank, and tied
+cutoffs are recorded as selection failures. C supplies the held-out score.
+
+`pooled_paired_difference` is reproducibility's score minus pooled energy's
+score on the same observation. The `pooled_by_checkpoint` and
+`pooled_checkpoint_comparisons` tables use the corresponding pairwise cohort.
+The original average-gradient tables retain their original cohort. All summaries
+are descriptive and use the original validation triplets.
+
+```bash
+.venv/bin/python scripts/run_predictive_pilot.py \
+  --config configs/wikitext2_predictive.yaml --corpus-dir data/wikitext-2-raw-v1 \
+  --checkpoint-dir results/task006_final/training/checkpoints \
+  --sampling-plan results/task007_predictive/sampling_plan.json \
+  --output-dir results/task007_predictive_pooled
+```

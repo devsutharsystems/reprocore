@@ -35,13 +35,16 @@ def projection_weights(model: Transformer) -> dict[str, Tensor]:
     return weights
 
 
-def extract_gradients(model: Transformer, batch: Batch) -> dict[str, Tensor]:
+def extract_gradients(
+    model: Transformer, batch: Batch, *, allow_nonfinite: bool = False
+) -> dict[str, Tensor]:
     """Return detached FP32 gradient matrices keyed by full parameter name.
 
     Use a fresh graph and the already shifted targets for each minibatch. The
     Transformer reads the original parameters. Forward buffer writes, if any,
     go to private copies. The caller must keep the model free of concurrent
-    updates during analysis.
+    updates during analysis. Callers recording per-matrix failures can opt in
+    to receiving nonfinite matrices if the scalar loss was finite.
     """
     weights = projection_weights(model)
     device = next(iter(weights.values())).device
@@ -88,7 +91,7 @@ def extract_gradients(model: Transformer, batch: Batch) -> dict[str, Tensor]:
             )
         if gradient.dtype != torch.float32 or gradient.shape != weight.shape:
             raise ValueError(f"unexpected gradient dtype or shape for {name}")
-        if not torch.isfinite(gradient).all():
+        if not allow_nonfinite and not torch.isfinite(gradient).all():
             raise FloatingPointError(f"nonfinite gradient for {name}")
         result[name] = gradient.detach()
     return result

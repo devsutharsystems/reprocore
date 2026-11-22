@@ -5,6 +5,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 
 import torch
+from torch import Tensor
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,17 @@ class RandomSubspaceNull:
         n_draws = len(self.sorted_overlaps)
         count = n_draws - bisect_left(self.sorted_overlaps, observed_overlap)
         return (1 + count) / (n_draws + 1)
+
+
+@torch.autocast(device_type="cpu", enabled=False)
+def draw_random_bases(
+    ambient: int, rank: int, draws: int, generator: torch.Generator
+) -> Tensor:
+    """Draw uniform FP32 CPU subspaces by reduced QR of isotropic Gaussians."""
+    gaussian = torch.randn(
+        draws, ambient, rank, dtype=torch.float32, device="cpu", generator=generator
+    )
+    return torch.linalg.qr(gaussian, mode="reduced").Q
 
 
 @torch.autocast(device_type="cpu", enabled=False)
@@ -58,18 +70,10 @@ def estimate_null(
         scores = []
         for start in range(0, draws, 64):
             batch_size = min(64, draws - start)
-            bases = []
-            for rank in (rank_a, rank_b):
-                gaussian = torch.randn(
-                    batch_size,
-                    ambient_dimension,
-                    rank,
-                    dtype=torch.float32,
-                    device="cpu",
-                    generator=generator,
-                )
-                bases.append(torch.linalg.qr(gaussian, mode="reduced").Q)
-            basis_a, basis_b = bases
+            basis_a, basis_b = (
+                draw_random_bases(ambient_dimension, rank, batch_size, generator)
+                for rank in (rank_a, rank_b)
+            )
             cross = basis_a.transpose(-2, -1) @ basis_b
             scores.append(cross.square().sum(dim=(-2, -1)).clamp(0, smaller_rank))
         overlaps = torch.cat(scores)

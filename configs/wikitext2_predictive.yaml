@@ -1,0 +1,13 @@
+experiment_config: wikitext2_pilot.yaml
+analysis:
+  split: validation
+  checkpoint_steps: [40, 80]
+  ranks: [2, 4]
+  candidate_rank: 8
+  projections: [q_proj, k_proj, v_proj, out_proj, up_proj, down_proj]
+  batch_size: 2
+  triplet_count: 12
+  sampling_seed: 176
+  random_seed: 177
+  random_draws: 32
+  include_a_only: true
