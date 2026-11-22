@@ -1,0 +1,38 @@
+tokenizer: byte
+
+dataset:
+  source: synthetic
+  documents:
+    - "red blue red blue red blue red blue red blue."
+    - "blue red blue red blue red blue red blue red."
+    - "red blue red blue red blue red blue red blue!"
+    - "blue red blue red blue red blue red blue red!"
+
+model:
+  vocab_size: 257
+  context_length: 8
+  n_layers: 1
+  d_model: 24
+  n_heads: 4
+  mlp_ratio: 2
+  dropout: 0.0
+  tie_weights: true
+
+data:
+  context_length: 8
+  batch_size: 4
+  validation_ratio: 0.25
+  seed: 7
+  num_workers: 0
+
+training:
+  learning_rate: 0.008
+  weight_decay: 0.01
+  betas: [0.9, 0.999]
+  epsilon: 0.00000001
+  max_steps: 20
+  grad_clip_norm: 1.0
+  eval_interval: 5
+  log_interval: 5
+  seed: 7
+  device: cpu

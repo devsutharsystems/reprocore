@@ -49,3 +49,35 @@ its own seeded PyTorch generator, which advances between iterations.
 Validation always follows dataset order. Python or PyTorch version changes may
 change split membership or training shuffle order, respectively. These
 guarantees cover data order only.
+
+## AdamW smoke experiment
+
+From the repository root, with the project installed in the virtual environment,
+run the tiny byte-tokenized experiment with its inline synthetic documents.
+
+```bash
+.venv/bin/python scripts/train.py --config configs/adamw_tiny.yaml --output-dir results/adamw_tiny
+```
+
+The YAML sets the model, data split, batch size, AdamW hyperparameters, and
+optimizer-step budget. It selects CPU for the smoke run. Set `training.device`
+to `mps`, `cuda`, or `auto` to select another device. `auto` tries CUDA, MPS,
+then CPU. The data seed controls the split and shuffle. The training seed
+controls model initialization and stochastic operations in the training loop.
+CPU repeatability is tested with matching initial parameters, seeds, and data
+order at relative tolerance `1e-6` and absolute tolerance `1e-7`. Elapsed time
+varies between runs. Device and runtime version changes can affect results.
+
+`metadata.json` records the full configuration, including the documents, plus
+runtime information and the selected device. `metrics.jsonl` contains one row
+per optimizer update. Existing run files are protected from overwrite. Training
+loss is the batch cross-entropy before the update. If clipping is enabled, the
+logged gradient norm is the global L2 norm before clipping. AdamW uses one
+parameter group. Validation runs after the updates at `eval_interval` and on
+the final step, consumes all validation batches, and reports cross-entropy per
+target token and `exp(validation_loss)`. `log_interval` controls console
+progress alongside reports at the first step and at validation steps.
+
+Elapsed time measures the training loop, including validation and prior
+logging, using synchronized wall-clock readings on MPS and CUDA. Throughput
+profiling and comprehensive memory accounting are future tasks.

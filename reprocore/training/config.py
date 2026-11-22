@@ -1,0 +1,124 @@
+"""Validated settings for local language-model experiments."""
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+import yaml
+
+from reprocore.data import ByteTokenizer, DataConfig
+from reprocore.models.transformer import TransformerConfig
+
+DeviceName = Literal["cpu", "mps", "cuda", "auto"]
+
+
+@dataclass(frozen=True)
+class TrainingConfig:
+    """AdamW, step intervals, and runtime settings for a small experiment."""
+
+    learning_rate: float = 0.003
+    weight_decay: float = 0.01
+    betas: tuple[float, float] = (0.9, 0.999)
+    epsilon: float = 1e-8
+    max_steps: int = 20
+    grad_clip_norm: float | None = 1.0
+    eval_interval: int = 10
+    log_interval: int = 5
+    seed: int = 0
+    device: DeviceName = "auto"
+
+    def __post_init__(self) -> None:
+        """Reject invalid optimizer and runtime settings before a run starts."""
+        positive_fields = ["learning_rate", "epsilon"]
+        if self.grad_clip_norm is not None:
+            positive_fields.append("grad_clip_norm")
+        for name in positive_fields:
+            value = getattr(self, name)
+            if type(value) not in (int, float):
+                raise TypeError(f"{name} must be a number")
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+
+        if type(self.weight_decay) not in (int, float):
+            raise TypeError("weight_decay must be a number")
+        if not math.isfinite(self.weight_decay) or self.weight_decay < 0:
+            raise ValueError("weight_decay must be finite and nonnegative")
+
+        if not isinstance(self.betas, (tuple, list)) or len(self.betas) != 2:
+            raise ValueError("betas must contain exactly two values")
+        for beta in self.betas:
+            if type(beta) not in (int, float):
+                raise TypeError("betas must contain numbers")
+            if not 0 <= beta < 1:
+                raise ValueError("betas must be in [0, 1)")
+        object.__setattr__(self, "betas", tuple(self.betas))
+
+        for name in ("max_steps", "eval_interval", "log_interval"):
+            value = getattr(self, name)
+            if type(value) is not int:
+                raise TypeError(f"{name} must be an integer")
+            if value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        if type(self.seed) is not int:
+            raise TypeError("seed must be an integer")
+        if not 0 <= self.seed < 2**64:
+            raise ValueError("seed must be in [0, 2**64)")
+        if self.device not in ("cpu", "mps", "cuda", "auto"):
+            raise ValueError("device must be cpu, mps, cuda, or auto")
+
+
+@dataclass(frozen=True)
+class DatasetSource:
+    """Ordered synthetic documents stored inline in the experiment config."""
+
+    source: Literal["synthetic"]
+    documents: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if self.source != "synthetic":
+            raise ValueError("dataset.source must be synthetic")
+        if not isinstance(self.documents, (tuple, list)) or any(
+            not isinstance(document, str) for document in self.documents
+        ):
+            raise TypeError("dataset.documents must be a sequence of strings")
+        object.__setattr__(self, "documents", tuple(self.documents))
+
+
+@dataclass(frozen=True)
+class ExperimentConfig:
+    """Complete configuration for a byte-tokenized Transformer experiment."""
+
+    model: TransformerConfig
+    data: DataConfig
+    training: TrainingConfig
+    dataset: DatasetSource
+    tokenizer: Literal["byte"]
+
+    def __post_init__(self) -> None:
+        if self.tokenizer != "byte":
+            raise ValueError("tokenizer must be byte")
+        if self.model.vocab_size != ByteTokenizer.vocab_size:
+            raise ValueError(
+                f"byte tokenizer requires vocab_size={ByteTokenizer.vocab_size}"
+            )
+        if self.data.context_length > self.model.context_length:
+            raise ValueError("data.context_length must not exceed model.context_length")
+
+    @classmethod
+    def from_yaml(cls, path: Path) -> "ExperimentConfig":
+        """Load and validate a YAML mapping of experiment settings."""
+        settings = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(settings, dict):
+            raise TypeError("experiment configuration must be a mapping")
+        for name, config_type in (
+            ("model", TransformerConfig),
+            ("data", DataConfig),
+            ("training", TrainingConfig),
+            ("dataset", DatasetSource),
+        ):
+            section = settings.get(name)
+            if not isinstance(section, dict):
+                raise TypeError(f"{name} configuration must be a mapping")
+            settings[name] = config_type(**section)
+        return cls(**settings)
