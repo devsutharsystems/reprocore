@@ -27,6 +27,10 @@ class TrainingConfig:
     log_interval: int = 5
     seed: int = 0
     device: DeviceName = "auto"
+    checkpoint_interval: int | None = None
+    checkpoint_dir: str | Path | None = None
+    resume_checkpoint: str | Path | None = None
+    save_final_checkpoint: bool = False
 
     def __post_init__(self) -> None:
         """Reject invalid optimizer and runtime settings before a run starts."""
@@ -66,6 +70,21 @@ class TrainingConfig:
             raise ValueError("seed must be in [0, 2**64)")
         if self.device not in ("cpu", "mps", "cuda", "auto"):
             raise ValueError("device must be cpu, mps, cuda, or auto")
+        if self.checkpoint_interval is not None:
+            if type(self.checkpoint_interval) is not int:
+                raise TypeError("checkpoint_interval must be an integer")
+            if self.checkpoint_interval <= 0:
+                raise ValueError("checkpoint_interval must be a positive integer")
+        for name in ("checkpoint_dir", "resume_checkpoint"):
+            value = getattr(self, name)
+            if value is not None:
+                if not isinstance(value, (str, Path)):
+                    raise TypeError(f"{name} must be a path")
+                if not str(value).strip():
+                    raise ValueError(f"{name} must be a nonempty path")
+                object.__setattr__(self, name, str(value))
+        if type(self.save_final_checkpoint) is not bool:
+            raise TypeError("save_final_checkpoint must be a boolean")
 
 
 @dataclass(frozen=True)
@@ -108,9 +127,14 @@ class ExperimentConfig:
     @classmethod
     def from_yaml(cls, path: Path) -> "ExperimentConfig":
         """Load and validate a YAML mapping of experiment settings."""
-        settings = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return cls.from_mapping(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+    @classmethod
+    def from_mapping(cls, settings: dict) -> "ExperimentConfig":
+        """Validate serialized settings without changing the input mapping."""
         if not isinstance(settings, dict):
             raise TypeError("experiment configuration must be a mapping")
+        settings = settings.copy()
         for name, config_type in (
             ("model", TransformerConfig),
             ("data", DataConfig),
@@ -122,3 +146,11 @@ class ExperimentConfig:
                 raise TypeError(f"{name} configuration must be a mapping")
             settings[name] = config_type(**section)
         return cls(**settings)
+
+
+CHECKPOINT_SETTINGS = (
+    "checkpoint_interval",
+    "checkpoint_dir",
+    "resume_checkpoint",
+    "save_final_checkpoint",
+)

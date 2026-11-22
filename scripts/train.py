@@ -1,6 +1,7 @@
 """Run a configured ReproCore AdamW experiment."""
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
@@ -32,10 +33,25 @@ def main() -> None:
         type=Path,
         help="directory for metadata and metrics",
     )
+    parser.add_argument(
+        "--resume", type=Path, help="trusted checkpoint for the same output directory"
+    )
+    parser.add_argument("--max-steps", type=int, help="override the global step budget")
+    parser.add_argument(
+        "--stop-after", type=int, help="pause and save at this global optimizer step"
+    )
     args = parser.parse_args()
     try:
         config = ExperimentConfig.from_yaml(args.config)
-        run_experiment(config, args.output_dir, on_progress=_report)
+        overrides = {}
+        if args.resume is not None:
+            overrides["resume_checkpoint"] = args.resume
+        if args.max_steps is not None:
+            overrides["max_steps"] = args.max_steps
+        config = replace(config, training=replace(config.training, **overrides))
+        run_experiment(
+            config, args.output_dir, on_progress=_report, stop_after=args.stop_after
+        )
     except (OSError, TypeError, ValueError, FloatingPointError, yaml.YAMLError) as exc:
         parser.exit(1, f"training failed: {exc}\n")
     print(f"Metrics and metadata saved to {args.output_dir}")

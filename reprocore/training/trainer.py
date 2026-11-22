@@ -110,15 +110,29 @@ def train(
     *,
     device: torch.device,
     on_step: Callable[[StepMetrics], None] | None = None,
+    completed_step: int = 0,
+    elapsed_before: float = 0.0,
+    stop_after: int | None = None,
 ) -> list[StepMetrics]:
-    """Train for exactly max_steps using an optimizer over the model parameters.
+    """Train from a completed update through max_steps or an intentional pause.
 
-    The caller places the model on the selected device before creating the
-    optimizer. A fresh training iterator starts when the current one is
-    exhausted. Validation runs at the configured interval and on the final step.
+    The caller constructs and restores the model, optimizer, RNGs, and loader
+    before a resume. A fresh training iterator starts when the current one is
+    exhausted. Validation runs at the configured interval and at max_steps.
     """
     if train_loader is validation_loader:
         raise ValueError("training and validation require separate loaders")
+    if not 0 <= completed_step < config.max_steps:
+        raise ValueError("completed_step must be less than max_steps and nonnegative")
+    if stop_after is None:
+        stop_after = config.max_steps
+    if (
+        type(stop_after) is not int
+        or not completed_step < stop_after <= config.max_steps
+    ):
+        raise ValueError(
+            "stop_after must exceed the completed step and be at most max_steps"
+        )
 
     model.train()
     _synchronize(device)
@@ -126,7 +140,7 @@ def train(
     train_batches = iter(train_loader)
     history: list[StepMetrics] = []
 
-    for step in range(1, config.max_steps + 1):
+    for step in range(completed_step + 1, stop_after + 1):
         batch = next(train_batches, None)
         if batch is None:
             train_batches = iter(train_loader)
@@ -145,6 +159,7 @@ def train(
             validation = evaluate(model, validation_loader, device)
 
         _synchronize(device)
+        session_elapsed = time.perf_counter() - started
         metrics = StepMetrics(
             step=step,
             train_loss=train_loss,
@@ -152,7 +167,8 @@ def train(
             validation_perplexity=validation.perplexity if validation else None,
             learning_rate=learning_rate,
             gradient_norm=gradient_norm,
-            elapsed_seconds=time.perf_counter() - started,
+            elapsed_seconds=elapsed_before + session_elapsed,
+            session_elapsed_seconds=session_elapsed,
         )
         history.append(metrics)
         if on_step is not None:

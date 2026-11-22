@@ -81,3 +81,73 @@ progress alongside reports at the first step and at validation steps.
 Elapsed time measures the training loop, including validation and prior
 logging, using synchronized wall-clock readings on MPS and CUDA. Throughput
 profiling and comprehensive memory accounting are future tasks.
+
+## Checkpoint and resume
+
+Checkpoint writing is opt-in. Add these optional keys under `training` in the
+experiment YAML to save every five updates and at the final update.
+
+```yaml
+checkpoint_interval: 5
+checkpoint_dir: checkpoints
+save_final_checkpoint: true
+```
+
+The interval defaults to disabled and `save_final_checkpoint` defaults to
+`false`. The default checkpoint directory is `checkpoints` inside the run
+directory. Relative `checkpoint_dir` paths are relative to the run directory.
+An absolute path can be used for a dedicated checkpoint directory elsewhere.
+Files are named `step-XXXXXXXX.pt` using the completed optimizer step. Each
+file is published atomically on a filesystem that supports hard links, and
+existing checkpoint files are protected from overwrite.
+
+Use `--stop-after` to pause at a global optimizer step and save immediately,
+even with checkpoint writing disabled in the YAML. The pause respects the
+normal validation and console logging intervals. To resume, point `--resume`
+at the checkpoint and use the same run directory.
+
+```bash
+.venv/bin/python scripts/train.py --config configs/adamw_tiny.yaml --output-dir results/example --stop-after 7
+.venv/bin/python scripts/train.py --config configs/adamw_tiny.yaml --output-dir results/example --resume results/example/checkpoints/step-00000007.pt
+```
+
+`training.resume_checkpoint` is the YAML equivalent of `--resume`. Relative
+resume paths are resolved from the current working directory. Change the final
+step with `--max-steps` or in YAML, keeping it greater than the checkpoint's
+completed step. A completed run can be extended when its last validation fell
+on the regular evaluation interval. To preserve numerical metric equivalence,
+resuming rejects a final checkpoint that already recorded off-interval
+validation. Pause before the configured final step when planning to extend.
+
+Only load checkpoints from trusted sources. Format version 1 uses PyTorch's
+restricted `weights_only=True` loader with CPU mapping. It stores model and
+AdamW state dictionaries, the completed step, the full experiment configuration
+and resolved device, RNG snapshots, the training loader's epoch and batch
+cursor, the validation generator state, cumulative elapsed time, and hashes of
+metadata and metrics. The experiment constructs the model, optimizer, and data
+loaders before applying the saved state.
+
+The training loader restores its private generator to the current epoch's
+starting state and replays the consumed batches through the deterministic
+dataset and collate function. It verifies the generator at the saved cursor,
+including when the previous update consumed a partial last batch. Replay takes
+time proportional to the consumed portion of that epoch. The experiment then
+restores the global Python, NumPy, and PyTorch CPU RNGs, and the CUDA or MPS RNGs
+when running on that backend and supported by PyTorch.
+
+Exact CPU continuation requires the same code, software, hardware, runtime
+settings, model, ordered dataset, batching, seeds, optimizer and clipping
+settings, and validation and logging intervals. The tests compare batches,
+numerical metrics, parameters, and AdamW state exactly, including with dropout.
+Timing varies by session. Accelerator and cross-platform exactness are outside
+this guarantee. The training process must control its global RNGs throughout
+the run.
+
+Resume appends to `metrics.jsonl` and preserves `metadata.json`. The existing
+metrics must end at the checkpoint step, with one matching row for every update.
+A crash between logging a step and publishing its checkpoint can leave the
+history ahead. In that case resume fails and preserves the files. Use a matching
+checkpoint and history from the same step. On checkpoint-enabled runs,
+`elapsed_seconds` accumulates active training-loop time across sessions and
+`session_elapsed_seconds` measures the current session. Both exclude downtime
+and setup, including loader replay before training resumes.
