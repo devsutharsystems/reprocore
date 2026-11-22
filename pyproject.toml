@@ -18,6 +18,10 @@ dev = [
     "pytest>=8,<10",
     "ruff>=0.9,<1",
 ]
+pilot = [
+    "pyarrow>=18,<30",
+    "matplotlib>=3.9,<4",
+]
 
 [tool.setuptools.packages.find]
 include = ["reprocore*"]

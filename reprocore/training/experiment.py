@@ -16,7 +16,9 @@ from torch.optim import AdamW
 from torch.utils.data import DataLoader
 
 from reprocore.data import create_dataloaders
+from reprocore.data.dataset import create_split_dataloaders
 from reprocore.data.sampling import ResumableBatches
+from reprocore.data.wikitext import PreparedCorpus
 from reprocore.models.transformer import Transformer
 
 from .checkpoint import (
@@ -54,8 +56,10 @@ def run_experiment(
     *,
     on_progress: Callable[[StepMetrics], None] | None = None,
     stop_after: int | None = None,
+    corpus: PreparedCorpus | None = None,
 ) -> list[StepMetrics]:
     """Start or resume an AdamW run, returning the metrics for this session."""
+    config = config.bind_corpus(corpus)
     settings = config.training
     device = resolve_device(settings.device)
     checkpoint = (
@@ -77,7 +81,7 @@ def run_experiment(
     output_dir.mkdir(parents=True, exist_ok=True)
     with _lock_run(output_dir):
         return _run_session(
-            config, output_dir, device, checkpoint, stop_after, on_progress
+            config, output_dir, device, checkpoint, stop_after, on_progress, corpus
         )
 
 
@@ -127,7 +131,10 @@ def _write_metadata(path: Path, config: ExperimentConfig, metadata: dict) -> Non
 
 
 def _build_training_objects(
-    config: ExperimentConfig, device: torch.device, checkpoint: Checkpoint | None
+    config: ExperimentConfig,
+    device: torch.device,
+    checkpoint: Checkpoint | None,
+    corpus: PreparedCorpus | None,
 ) -> tuple[Transformer, AdamW, ResumableBatches, DataLoader]:
     """Construct fresh training objects and apply saved state if resuming."""
     settings = config.training
@@ -135,9 +142,14 @@ def _build_training_objects(
     np.random.seed(settings.seed % 2**32)
     torch.manual_seed(settings.seed)
 
-    train_loader, validation_loader = create_dataloaders(
-        config.dataset.documents, config.data
-    )
+    if corpus is None:
+        train_loader, validation_loader = create_dataloaders(
+            config.dataset.documents, config.data
+        )
+    else:
+        train_loader, validation_loader = create_split_dataloaders(
+            corpus.datasets["train"], corpus.datasets["validation"], config.data
+        )
     model = Transformer(config.model).to(device)
     optimizer = AdamW(
         model.parameters(),
@@ -169,6 +181,7 @@ def _run_session(
     checkpoint: Checkpoint | None,
     stop_after: int | None,
     on_progress: Callable[[StepMetrics], None] | None,
+    corpus: PreparedCorpus | None,
 ) -> list[StepMetrics]:
     settings = config.training
     metrics_path = output_dir / "metrics.jsonl"
@@ -192,7 +205,7 @@ def _run_session(
         raise FileExistsError(f"metrics or metadata already exist in {output_dir}")
 
     model, optimizer, batches, validation_loader = _build_training_objects(
-        config, device, checkpoint
+        config, device, checkpoint, corpus
     )
     if checkpoint is None:
         _write_metadata(

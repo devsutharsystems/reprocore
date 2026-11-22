@@ -1,0 +1,43 @@
+experiment:
+  tokenizer: byte
+  dataset:
+    source: wikitext-2-raw-v1
+    revision: b08601e04326c79dfdd32d625aee71d232d685c3
+    max_documents_per_split: 64
+    max_bytes_per_document: 2048
+  model:
+    vocab_size: 257
+    context_length: 64
+    n_layers: 2
+    d_model: 64
+    n_heads: 4
+    mlp_ratio: 2
+    dropout: 0.0
+    tie_weights: true
+  data:
+    context_length: 64
+    batch_size: 8
+    seed: 173
+    num_workers: 0
+  training:
+    learning_rate: 0.003
+    weight_decay: 0.01
+    betas: [0.9, 0.999]
+    epsilon: 0.00000001
+    max_steps: 80
+    grad_clip_norm: 1.0
+    eval_interval: 40
+    log_interval: 20
+    seed: 172
+    device: cpu
+    checkpoint_interval: 40
+
+analysis:
+  split: validation
+  sampling_mode: distinct_documents
+  batch_size: 2
+  pair_count: 12
+  ranks: [2, 4, 8]
+  sampling_seed: 174
+  null_seed: 175
+  null_draws: 256

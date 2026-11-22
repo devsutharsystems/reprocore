@@ -5,16 +5,18 @@ import os
 import platform
 import random
 import tempfile
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from statistics import mean
 
 import torch
+from torch.utils.data import Dataset
 
 from reprocore.data import NextTokenDataset, split_documents
 from reprocore.models.transformer import Transformer
 from reprocore.training.checkpoint import load_checkpoint
-from reprocore.training.config import ExperimentConfig
+from reprocore.training.config import DatasetSource, ExperimentConfig
 
 from .gradients import Batch, extract_gradients, projection_weights
 from .null_model import RandomSubspaceNull, estimate_null
@@ -82,7 +84,7 @@ def sample_minibatch_pairs(
     return pairs
 
 
-def _batch(dataset: NextTokenDataset, indices: list[int]) -> Batch:
+def _batch(dataset: Dataset, indices: Sequence[int]) -> Batch:
     inputs, targets = zip(*(dataset[index] for index in indices), strict=True)
     return torch.stack(inputs), torch.stack(targets)
 
@@ -122,14 +124,28 @@ def _load_model(
         raise ValueError("checkpoint model configuration is incompatible")
     saved_data = _dataset_provenance(saved)
     analysis_data = _dataset_provenance(config)
-    for field, setting in (
+    fields = [
         ("tokenizer", "tokenizer"),
         ("source", "dataset.source"),
-        ("documents", "dataset.documents (ordered)"),
         ("split_seed", "data.seed (split seed)"),
         ("validation_ratio", "data.validation_ratio"),
         ("context_length", "data.context_length"),
-    ):
+    ]
+    if isinstance(config.dataset, DatasetSource):
+        fields.insert(2, ("documents", "dataset.documents (ordered)"))
+    else:
+        if config.dataset.corpus_fingerprint is None:
+            raise ValueError("checkpoint analysis requires a bound corpus fingerprint")
+        fields.extend(
+            (field, f"dataset.{field}")
+            for field in (
+                "revision",
+                "max_documents_per_split",
+                "max_bytes_per_document",
+                "corpus_fingerprint",
+            )
+        )
+    for field, setting in fields:
         if saved_data[field] != analysis_data[field]:
             raise ValueError(
                 f"checkpoint {setting} does not match the analysis configuration"
@@ -261,26 +277,15 @@ def _aggregate(
     return summary
 
 
-def run_analysis(
-    config: ExperimentConfig,
+def measure_pairs(
+    model: Transformer,
+    dataset: Dataset,
+    sampled: Sequence[tuple[Sequence[int], Sequence[int]]],
     settings: AnalysisSettings,
-    *,
-    checkpoint_path: Path | None = None,
-) -> dict:
-    """Analyze a fresh or checkpointed FP32 model on CPU with no training iterator."""
-    model, model_source = _load_model(config, checkpoint_path)
-    train_documents, _ = split_documents(
-        config.dataset.documents,
-        validation_ratio=config.data.validation_ratio,
-        seed=config.data.seed,
-    )
-    dataset = NextTokenDataset(train_documents, config.data.context_length)
-    sampled = sample_minibatch_pairs(
-        len(dataset),
-        batch_size=settings.batch_size,
-        pair_count=settings.pair_count,
-        seed=settings.sampling_seed,
-    )
+    generator: torch.Generator,
+    nulls: dict[str, RandomSubspaceNull],
+) -> tuple[list[dict], dict[str, list[int]]]:
+    """Measure a fixed plan at one model state using the shared SVD and null code."""
     weights = projection_weights(model)
     max_rank = max(settings.ranks)
     for name, weight in weights.items():
@@ -289,22 +294,15 @@ def run_analysis(
                 f"candidate rank {max_rank} exceeds min(shape) for {name}: {tuple(weight.shape)}"
             )
     shapes = {name: list(weight.shape) for name, weight in weights.items()}
-
-    generator = torch.Generator(device="cpu").manual_seed(settings.null_seed)
-    nulls: dict[str, RandomSubspaceNull] = {}
     pairs = []
     for pair_id, (indices_a, indices_b) in enumerate(sampled, start=1):
         gradients_a = extract_gradients(model, _batch(dataset, indices_a))
         gradients_b = extract_gradients(model, _batch(dataset, indices_b))
-        set_b = set(indices_b)
         pairs.append(
             {
                 "pair": pair_id,
-                "indices_a": indices_a,
-                "indices_b": indices_b,
-                "shared_boundary_token_positions": sum(
-                    (index - 1 in set_b) + (index + 1 in set_b) for index in indices_a
-                ),
+                "indices_a": list(indices_a),
+                "indices_b": list(indices_b),
                 "parameters": {
                     name: _compare_parameter(
                         gradients_a[name],
@@ -318,23 +316,60 @@ def run_analysis(
                 },
             }
         )
+    return pairs, shapes
+
+
+def analysis_runtime() -> dict:
+    return {
+        "device": "cpu",
+        "dtype": "float32",
+        "python": platform.python_version(),
+        "pytorch": str(torch.__version__),
+        "platform": platform.platform(),
+        "torch_num_threads": torch.get_num_threads(),
+        "torch_num_interop_threads": torch.get_num_interop_threads(),
+        "torch_float32_matmul_precision": torch.get_float32_matmul_precision(),
+        "torch_deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+    }
+
+
+def run_analysis(
+    config: ExperimentConfig,
+    settings: AnalysisSettings,
+    *,
+    checkpoint_path: Path | None = None,
+) -> dict:
+    """Analyze a fresh or checkpointed FP32 model on CPU with no training iterator."""
+    if not isinstance(config.dataset, DatasetSource):
+        raise TypeError("use the WikiText-2 pilot runner for document-aware analysis")
+    model, model_source = _load_model(config, checkpoint_path)
+    train_documents, _ = split_documents(
+        config.dataset.documents,
+        validation_ratio=config.data.validation_ratio,
+        seed=config.data.seed,
+    )
+    dataset = NextTokenDataset(train_documents, config.data.context_length)
+    sampled = sample_minibatch_pairs(
+        len(dataset),
+        batch_size=settings.batch_size,
+        pair_count=settings.pair_count,
+        seed=settings.sampling_seed,
+    )
+    generator = torch.Generator(device="cpu").manual_seed(settings.null_seed)
+    nulls: dict[str, RandomSubspaceNull] = {}
+    pairs, shapes = measure_pairs(model, dataset, sampled, settings, generator, nulls)
+    for pair in pairs:
+        set_b = set(pair["indices_b"])
+        pair["shared_boundary_token_positions"] = sum(
+            (index - 1 in set_b) + (index + 1 in set_b) for index in pair["indices_a"]
+        )
 
     return {
         "schema_version": 1,
         "label": "synthetic sanity-check measurements",
         "model": {"config": asdict(config.model), **model_source},
         "settings": asdict(settings),
-        "runtime": {
-            "device": "cpu",
-            "dtype": "float32",
-            "python": platform.python_version(),
-            "pytorch": str(torch.__version__),
-            "platform": platform.platform(),
-            "torch_num_threads": torch.get_num_threads(),
-            "torch_num_interop_threads": torch.get_num_interop_threads(),
-            "torch_float32_matmul_precision": torch.get_float32_matmul_precision(),
-            "torch_deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
-        },
+        "runtime": analysis_runtime(),
         "dataset": {
             **_dataset_provenance(config),
             "split": "train",

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from reprocore.data.wikitext import WikitextSource, load_wikitext
 from reprocore.training.config import ExperimentConfig
 from reprocore.training.experiment import run_experiment
 from reprocore.training.metrics import StepMetrics
@@ -40,6 +41,9 @@ def main() -> None:
     parser.add_argument(
         "--stop-after", type=int, help="pause and save at this global optimizer step"
     )
+    parser.add_argument(
+        "--corpus-dir", type=Path, help="local pinned WikiText-2 shards"
+    )
     args = parser.parse_args()
     try:
         config = ExperimentConfig.from_yaml(args.config)
@@ -49,8 +53,21 @@ def main() -> None:
         if args.max_steps is not None:
             overrides["max_steps"] = args.max_steps
         config = replace(config, training=replace(config.training, **overrides))
+        corpus = None
+        if isinstance(config.dataset, WikitextSource):
+            if args.corpus_dir is None:
+                raise ValueError("WikiText-2 requires --corpus-dir")
+            corpus = load_wikitext(
+                args.corpus_dir, config.dataset, config.data.context_length
+            )
+        elif args.corpus_dir is not None:
+            raise ValueError("--corpus-dir is only used with WikiText-2")
         run_experiment(
-            config, args.output_dir, on_progress=_report, stop_after=args.stop_after
+            config,
+            args.output_dir,
+            on_progress=_report,
+            stop_after=args.stop_after,
+            corpus=corpus,
         )
     except (OSError, TypeError, ValueError, FloatingPointError, yaml.YAMLError) as exc:
         parser.exit(1, f"training failed: {exc}\n")

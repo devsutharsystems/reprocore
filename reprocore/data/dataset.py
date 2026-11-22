@@ -139,6 +139,13 @@ def create_dataloaders(
     )
     train_dataset = NextTokenDataset(train_documents, config.context_length)
     validation_dataset = NextTokenDataset(validation_documents, config.context_length)
+    return create_split_dataloaders(train_dataset, validation_dataset, config)
+
+
+def create_split_dataloaders(
+    train_dataset: Dataset, validation_dataset: Dataset, config: DataConfig
+) -> tuple[DataLoader, DataLoader]:
+    """Build deterministic loaders for datasets whose partitions are already fixed."""
     train_loader = DataLoader(
         train_dataset,
         batch_size=config.batch_size,

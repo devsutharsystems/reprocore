@@ -215,3 +215,74 @@ quantiles at 50%, 95%, and 99%, and theoretical mean squared overlap
 The null calibrates overlap against random geometry. Repeated text and
 structure shared across model gradients can also produce overlap. Treat
 the synthetic measurements as a check of the analysis pipeline.
+
+## WikiText-2 reproducibility pilot
+
+Task 006 uses Salesforce WikiText-2 raw at revision
+`b08601e04326c79dfdd32d625aee71d232d685c3`. Download only the three official
+shards (7,747,362 bytes total). The loader validates each shard's SHA-256 and row
+count. Both data and results stay in Git-ignored directories.
+
+```bash
+.venv/bin/python -m pip install -e '.[pilot]'
+mkdir -p data/wikitext-2-raw-v1
+curl -fLSs --output-dir data/wikitext-2-raw-v1 --remote-name-all \
+  'https://huggingface.co/datasets/Salesforce/wikitext/resolve/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/{train,validation,test}-00000-of-00001.parquet'
+
+.venv/bin/python scripts/run_wikitext_pilot.py \
+  --config configs/wikitext2_pilot.yaml --corpus-dir data/wikitext-2-raw-v1 \
+  --output-dir results/wikitext2_profile --profile
+.venv/bin/python scripts/run_wikitext_pilot.py \
+  --config configs/wikitext2_pilot.yaml --corpus-dir data/wikitext-2-raw-v1 \
+  --output-dir results/wikitext2_pilot
+```
+
+Profile mode runs four AdamW updates, two checkpoint stages, and two pairs with
+the same model, data, and null geometry. The full configuration specifies
+80 updates with snapshots at steps 40 and 80 and 12 matched pairs. The CLI
+uses two PyTorch intra-op threads and one inter-op thread by default. Use a new
+output directory for each run.
+
+Article boundaries come from blank-framed top-level headings. The loader
+tracks each article by split and source title row, keeps nested headings with
+their articles, and preserves official partition membership. It screens exact
+full texts and retained prefixes in test, validation, train priority before
+applying the per-split quota. The checked-in config takes up to 64 usable
+articles per split in source order and keeps up to 2,048 UTF-8 bytes each.
+Truncated articles omit the EOD marker. Each 64-transition example spans
+65 token positions within one article. Those positions are disjoint from
+every other example in the article. The shuffle seed affects training order.
+The synthetic validation ratio is carried in checkpoint settings for
+compatibility and has no role in official split assignment.
+
+The default analysis draws four distinct validation articles per pair, one
+uniform window per article and two windows per minibatch. Each pair is a fresh
+seeded draw from the fixed pool. Article or window reuse across pairs is
+possible, and the saved plan records both along with exact-content hashes.
+`disjoint_windows` samples windows directly and allows different windows from
+the same article. Analysis loads FP32 checkpoints on CPU in evaluation mode,
+applies the saved indices at each step, and uses candidate ranks 2, 4, and 8 for
+all attention and MLP projections. Validation supplies both the loss and the
+analysis windows. The test split is used for the duplicate screen and dataset
+manifest.
+
+- `dataset_manifest.json` contains the shard hashes, preprocessing, per-split
+  counts, and the fingerprint bound to each checkpoint.
+- `training_manifest.json` contains optimizer settings, step and token counts,
+  losses, and checkpoint paths and hashes. `training/` holds the snapshots,
+  metadata, and per-step metrics.
+- `analysis_config.json` contains the seeded sampling plan written before
+  training. `raw_pairs.json` contains principal-angle cosines, normalized
+  overlaps, captured energy, ranks, and the isotropic null results.
+- `summary.json` and the three CSV tables contain descriptive distributions
+  and matched checkpoint and projection-family differences. The four figures
+  in `plots/` come from the recorded summary. `runtime.json` records phase
+  timings and process peak RSS.
+
+Pair quantiles describe variation among the sampled pairs. The Monte Carlo
+standard error describes the simulated null mean. Shared articles, repeated
+language patterns, and a shared model can correlate gradients from distinct
+examples. Above-null overlap against an isotropic reference is an exploratory
+measurement. A stronger test would require replication across seeds and
+corpora, initialization and data-matched null controls, and a prespecified
+multiple-comparison analysis.

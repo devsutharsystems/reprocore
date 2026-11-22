@@ -1,13 +1,14 @@
 """Validated settings for local language-model experiments."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
 import yaml
 
 from reprocore.data import ByteTokenizer, DataConfig
+from reprocore.data.wikitext import WIKITEXT_VARIANT, PreparedCorpus, WikitextSource
 from reprocore.models.transformer import TransformerConfig
 
 DeviceName = Literal["cpu", "mps", "cuda", "auto"]
@@ -111,7 +112,7 @@ class ExperimentConfig:
     model: TransformerConfig
     data: DataConfig
     training: TrainingConfig
-    dataset: DatasetSource
+    dataset: DatasetSource | WikitextSource
     tokenizer: Literal["byte"]
 
     def __post_init__(self) -> None:
@@ -123,6 +124,28 @@ class ExperimentConfig:
             )
         if self.data.context_length > self.model.context_length:
             raise ValueError("data.context_length must not exceed model.context_length")
+
+    def bind_corpus(self, corpus: PreparedCorpus | None) -> "ExperimentConfig":
+        """Bind real checkpoints to the prepared data while preserving synthetic configs."""
+        if isinstance(self.dataset, DatasetSource):
+            if corpus is not None:
+                raise ValueError(
+                    "synthetic experiments do not accept a prepared corpus"
+                )
+            return self
+        if corpus is None:
+            raise ValueError("WikiText-2 requires a verified prepared corpus")
+        fingerprint = corpus.source.corpus_fingerprint
+        if (
+            fingerprint is None
+            or self.dataset.corpus_fingerprint not in (None, fingerprint)
+            or replace(self.dataset, corpus_fingerprint=fingerprint) != corpus.source
+            or self.data.context_length != corpus.context_length
+        ):
+            raise ValueError(
+                "prepared corpus does not match the experiment configuration"
+            )
+        return replace(self, dataset=corpus.source)
 
     @classmethod
     def from_yaml(cls, path: Path) -> "ExperimentConfig":
@@ -144,6 +167,8 @@ class ExperimentConfig:
             section = settings.get(name)
             if not isinstance(section, dict):
                 raise TypeError(f"{name} configuration must be a mapping")
+            if name == "dataset" and section.get("source") == WIKITEXT_VARIANT:
+                config_type = WikitextSource
             settings[name] = config_type(**section)
         return cls(**settings)
 
