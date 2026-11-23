@@ -129,7 +129,7 @@ def _verified_corpus(corpus_dir, source, length, full_reference, training_manife
 
 
 def _verify_checkpoints(
-    task008_dir, experiment, pairs, steps, training_hashes, settings
+    task008_dir, experiment, pairs, steps, training_hashes, settings, *, mmap=False
 ):
     """Load every checkpoint before any gradient extraction and preserve its provenance."""
     directories = [
@@ -177,7 +177,9 @@ def _verify_checkpoints(
             )
         seed_config = _seed_config(experiment, pair)
         records = []
-        for model, record in _validated_checkpoints(directory, seed_config, manifest):
+        for model, record in _validated_checkpoints(
+            directory, seed_config, manifest, mmap=mmap
+        ):
             if _projections(model, settings).keys() != matrices.keys():
                 raise ValueError(
                     f"checkpoint projections differ from the design: {directory}"

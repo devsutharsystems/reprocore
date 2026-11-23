@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "study": "ReproCore Task 010",
+  "historical": {
+    "S8": {
+      "protocol_sha256": "7ff9f0699845bca8325b45a017ecf3c427945c1d5a0ac4e1961d681e921edc89",
+      "sampling_plan_sha256": "7c9ecc780a304876a0f651c40b3056033d22eaa0de0b50863ae19887f5e24ff3",
+      "dataset_manifest_sha256": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652",
+      "summary_sha256": "1b4b704cc9c0a667485690f892979e5148229aadd9b5939b294916bfe519351f"
+    },
+    "S9": {
+      "protocol_sha256": "56620d83824cb46eeb174c5392ee598254ce9082b3300c640c90da93eac899fa",
+      "sampling_plan_sha256": "0b0338f0d8607c3aef5ddc19fcd941084f856f9f247e5a8d79c03f699fc3d844",
+      "dataset_manifest_sha256": "b5ce51c46f835d360cae74d566c185fa440f990d851826c7f14bb641e8c745da",
+      "summary_sha256": "c47cbcdb59579a17d4e46ba03e0e9d29b005299f231bbfdc661dbc1d9e5671e9"
+    }
+  },
+  "training_seeds": [
+    {"initialization": 180, "shuffle": 181},
+    {"initialization": 182, "shuffle": 183},
+    {"initialization": 184, "shuffle": 185}
+  ],
+  "analysis": {
+    "split": "validation",
+    "checkpoint_steps": [40, 80],
+    "ranks": [2, 4],
+    "candidate_rank": 8,
+    "projections": ["q_proj", "k_proj", "v_proj", "out_proj", "up_proj", "down_proj"],
+    "batch_size": 2,
+    "triplet_count": 12
+  },
+  "sampling": {
+    "seed": 193,
+    "overlap_bytes": 32,
+    "max_attempts_per_triplet": 1024,
+    "procedure": "Match by original triplet index and preserve the A/B role, example order, and batch boundary in each plan. Sample C in triplet order from the official validation split using Python Random. Exclude all A/B articles from both plans at that index. Prefer articles not used previously for new C, draw two distinct articles, shuffle their batch order, and draw one uniform complete document-local window per article. Reject identical window indices or input contexts and any shared contiguous 32 source bytes between C windows, including prior new C windows, and against all historical S8 and S9 A/B and original S8 C windows. Include the final shifted target in the source check when it is a byte. Redraw C as a batch. Record attempts, reuse and cross-triplet article occurrences. Fail if an eligible draw cannot be made at any index. Freeze the exact C plan before profiling or measuring."
+  },
+  "primary": {
+    "step": 80,
+    "rank": 2,
+    "methods": ["reproducibility", "energy_pooled"],
+    "outcome": "Squared Frobenius gradient capture on shared validation C. Advantage is reproducibility minus pooled energy. The matched contrast is S8 advantage minus S9 advantage.",
+    "cohort": "Every matrix in the group requires all four finite scores. Supplement with per-protocol complete triplets requiring both methods in that protocol."
+  },
+  "secondary": {
+    "checkpoint_rank_pairs": [[40, 2], [40, 4], [80, 4]],
+    "matrix_groups": ["attention", "mlp", "layer"],
+    "triplet_signs": "Count positive, negative, and zero complete triplet advantages and matched differences, and describe diagnostics by the sign of the protocol-specific advantage on the common cohort.",
+    "gradient_norms": "Record A/B/C Frobenius norms. For each protocol use log2(max(A,B)/min(A,B)) and log2(C/RMS(A,B)). Average each diagnostic equally over complete matrix groups within each triplet. Report triplet distributions, sign-stratified means, and descriptive Pearson correlations with protocol advantage within each seed.",
+    "alignment": "Use mean squared principal cosine of the resolved A and B candidate subspaces. Use the same nested triplet summaries and descriptive correlations as for gradient norms.",
+    "numerical_failures": "Count method statuses and cutoff ambiguities over all recorded matrices. For A/B separately count ranks below candidate rank, and for C count ranks below scored rank, with rates among resolved numerical ranks and explicit counts of unavailable rank estimates."
+  },
+  "precision": "Use existing FP32 CPU evaluation-mode gradient extraction, basis selection, numerical-rank and cutoff rules, and scoring. Select every basis for both protocols using its own A/B gradients before extracting the one shared C gradient. No optimizer, optimizer restoration, weight updates, or official test shard access.",
+  "aggregation": "Equal matrix weight within complete triplets, equal triplet weight within seed, equal weight over available independently trained seeds. Report availability, mean, sample SD, median, and linear empirical 10th and 90th percentiles. Triplets, matrices and checkpoints are nested and triplet indices recur across seeds. Comparisons and correlations are descriptive.",
+  "interpretation": "This fixed validation contrast measures sensitivity to these two specific A/B plans on one shared C plan. The two historical summaries are reported after measurement, with different C text pools and different A/B plans. They do not identify a causal distribution-shift effect or establish generalization to other corpora.",
+  "runtime": {
+    "torch_threads": 2,
+    "torch_interop_threads": 1,
+    "profile_initialization_seed": 180,
+    "profile_triplets": 2
+  }
+}

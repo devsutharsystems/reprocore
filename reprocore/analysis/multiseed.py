@@ -202,7 +202,7 @@ def _checkpoint_records(directory: Path, steps: tuple[int, ...]) -> list[dict]:
 
 
 def _validated_checkpoints(
-    directory: Path, experiment: ExperimentConfig, manifest: dict
+    directory: Path, experiment: ExperimentConfig, manifest: dict, *, mmap: bool = False
 ):
     """Load only verified fresh-run checkpoints with consistent training history."""
     if ExperimentConfig.from_mapping(manifest["config"]) != experiment:
@@ -237,7 +237,7 @@ def _validated_checkpoints(
             or sha256_file(path) != record["sha256"]
         ):
             raise ValueError(f"checkpoint SHA-256 mismatch: {path}")
-        checkpoint = load_checkpoint(path)
+        checkpoint = load_checkpoint(path, mmap=mmap)
         if sha256_file(path) != record["sha256"]:
             raise ValueError(f"checkpoint changed during load: {path}")
         if (

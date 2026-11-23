@@ -520,3 +520,28 @@ CPU. The validation-only profile took 1.34 seconds and reached 188.58 MiB.
 Protocol and plan hashes are in `results/task009_heldout_test/frozen_inputs.json`.
 The seed table, triplet distributions, diagnostic counts, and secondary
 comparisons are in `results/task009_heldout_test/experiment/summary.json`.
+
+### Task 010 · Sampling-protocol sensitivity
+
+Task 010 measures how the original Task 008 and Task 009 validation A/B plans
+affect the reproducibility-minus-pooled-energy advantage when both evaluate the
+same newly sampled validation C gradients. The primary comparison uses step 80,
+rank 2, and candidate rank 8 across the three original training seeds. Run from
+the repository root with the pilot dependencies and existing cached artifacts.
+
+```bash
+python -m scripts.run_sampling_sensitivity prepare
+python -m scripts.run_sampling_sensitivity profile
+python -m scripts.run_sampling_sensitivity run
+```
+
+The runner verifies the original plans and checkpoints, and freezes a 12-triplet
+validation C plan before the two-triplet profile. It saves the protocol, hashes,
+window records, and provenance in `results/task010_sampling_sensitivity/`. The
+`experiment/` subdirectory contains raw measurements, paired comparisons,
+seed aggregates, failure diagnostics, plots, and runtime. The new matched
+comparison gives equal weight to all prespecified matrices within each complete
+triplet, then to triplets within each seed, and then to training seeds. The
+historical Task 008 validation and Task 009 frozen test summaries are included
+for context. A/B plans and C pools both differed between those studies, so
+their comparison cannot identify a causal distribution-shift effect.

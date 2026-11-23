@@ -53,11 +53,17 @@ def save_checkpoint(path: Path, checkpoint: Checkpoint) -> None:
         Path(temporary_file).unlink()
 
 
-def load_checkpoint(path: Path) -> Checkpoint:
+def load_checkpoint(path: Path, *, mmap: bool = False) -> Checkpoint:
     """Read state onto CPU with the restricted weights-only unpickler."""
     with path.open("rb") as stream:
         try:
-            payload = torch.load(stream, map_location="cpu", weights_only=True)
+            # Analysis can map saved storage and read only the model tensors.
+            payload = torch.load(
+                path if mmap else stream,
+                map_location="cpu",
+                weights_only=True,
+                mmap=mmap,
+            )
         except (
             pickle.UnpicklingError,
             RuntimeError,
