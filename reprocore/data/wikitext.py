@@ -205,14 +205,24 @@ def prepare_corpus(
     shards: Mapping[str, dict] | None = None,
 ) -> PreparedCorpus:
     """Prepare official partitions from ordered rows without fetching anything."""
-    _validate_integer("context_length", context_length, 1)
     if set(split_rows) != set(SPLITS):
         raise ValueError(
             "WikiText requires exactly the official train, validation and test splits"
         )
+    return _prepare_partitions(split_rows, source, context_length, SPLITS, shards)
+
+
+def _prepare_partitions(
+    split_rows: Mapping[str, Iterable[str]],
+    source: WikitextSource,
+    context_length: int,
+    splits: tuple[str, ...],
+    shards: Mapping[str, dict] | None,
+) -> PreparedCorpus:
+    _validate_integer("context_length", context_length, 1)
     seen_full, seen_retained = set(), set()
     datasets, partition_records = {}, {}
-    for split in reversed(SPLITS):
+    for split in reversed(splits):
         articles = []
         counts = {
             "title_rows": 0,
@@ -281,7 +291,7 @@ def prepare_corpus(
         "context_length": context_length,
         "preprocessing": _PREPROCESSING,
         "shards": dict(shards) if shards is not None else {},
-        "splits": {split: partition_records[split] for split in SPLITS},
+        "splits": {split: partition_records[split] for split in splits},
     }
     fingerprint = _json_digest(manifest)
     if source.corpus_fingerprint not in (None, fingerprint):
@@ -300,6 +310,56 @@ def load_wikitext(
     directory: Path, source: WikitextSource, context_length: int
 ) -> PreparedCorpus:
     """Verify exact pinned Parquet files, then reconstruct documents by official split."""
+    rows, shards = _read_shards(directory, source, SPLITS)
+    return prepare_corpus(rows, source, context_length, shards=shards)
+
+
+def load_wikitext_train_validation(
+    directory: Path, source: WikitextSource, context_length: int, reference: dict
+) -> PreparedCorpus:
+    """Verify the exploratory partitions against an audited full-corpus manifest."""
+    fingerprint = reference.get("corpus_fingerprint")
+    identity = {k: v for k, v in reference.items() if k != "corpus_fingerprint"}
+    if fingerprint != source.corpus_fingerprint or fingerprint != _json_digest(
+        identity
+    ):
+        raise ValueError(
+            "reference manifest does not match the pinned corpus fingerprint"
+        )
+
+    splits = ("train", "validation")
+    rows, shards = _read_shards(directory, source, splits)
+    subset = _prepare_partitions(
+        rows, replace(source, corpus_fingerprint=None), context_length, splits, shards
+    )
+    expected = {
+        **identity,
+        "shards": {split: identity["shards"][split] for split in splits},
+        "splits": {split: identity["splits"][split] for split in splits},
+    }
+    if {
+        k: v for k, v in subset.manifest.items() if k != "corpus_fingerprint"
+    } != expected:
+        raise ValueError(
+            "reconstructed train/validation partitions differ from the reference"
+        )
+    return PreparedCorpus(
+        source,
+        context_length,
+        subset.datasets,
+        {
+            **expected,
+            "corpus_fingerprint": fingerprint,
+            "train_validation_fingerprint": subset.source.corpus_fingerprint,
+            "verified_partitions": list(splits),
+            "test_shard_opened": False,
+        },
+    )
+
+
+def _read_shards(
+    directory: Path, source: WikitextSource, splits: tuple[str, ...]
+) -> tuple[dict, dict]:
     try:
         from pyarrow import BufferReader
         from pyarrow.parquet import ParquetFile
@@ -309,7 +369,8 @@ def load_wikitext(
         ) from exc
 
     rows, shards = {}, {}
-    for split, (expected_rows, expected_hash) in _SHARDS.items():
+    for split in splits:
+        expected_rows, expected_hash = _SHARDS[split]
         filename = f"{split}-00000-of-00001.parquet"
         path = directory / filename
         # Read the same verified bytes that are passed to the parser.
@@ -331,7 +392,7 @@ def load_wikitext(
             "rows": expected_rows,
             "sha256": expected_hash,
         }
-    return prepare_corpus(rows, source, context_length, shards=shards)
+    return rows, shards
 
 
 def sha256_file(path: Path) -> str:

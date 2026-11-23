@@ -402,3 +402,44 @@ are descriptive and use the original validation triplets.
   --sampling-plan results/task007_predictive/sampling_plan.json \
   --output-dir results/task007_predictive_pooled
 ```
+
+## Multi-seed predictive validity
+
+Task 008 repeats the held-out gradient study on three fresh CPU AdamW models.
+The versioned protocol in `configs/wikitext2_multiseed_v1.json` fixes initialization
+and shuffle pairs (180, 181), (182, 183), and (184, 185). Each run trains on
+40,960 target tokens and saves steps 40 and 80. The primary outcome is the
+step-80, rank-2 difference in held-out capture between reproducibility and
+pooled energy. The Task 007 results informed the protocol. Its seed is
+historical evidence outside the new seed-level summary.
+
+From the repository root, use the local cached WikiText-2 corpus and the Task
+007 pooled pilot artifacts. Each phase publishes into a fresh directory and
+fails if the frozen inputs or checkpoint provenance differ.
+
+```bash
+common=(--corpus-dir data/wikitext-2-raw-v1
+        --historical-dir results/task007_predictive_pooled
+        --output-dir results/task008_multiseed)
+
+.venv/bin/python -m scripts.run_multiseed_predictive prepare \
+  --protocol configs/wikitext2_multiseed_v1.json "${common[@]}"
+.venv/bin/python -m scripts.run_multiseed_predictive profile "${common[@]}"
+.venv/bin/python -m scripts.run_multiseed_predictive run "${common[@]}"
+```
+
+Preparation reconstructs the train and validation partitions from their pinned
+shards and verifies their records against the historical dataset manifest.
+The test shard stays unopened. The frozen validation plan prioritizes articles
+unused in Task 007 and records later article reuse. Its overlap screen rejects
+sampled windows sharing 32 contiguous source bytes. A, B, and C come from six
+distinct articles per triplet. All training seeds, checkpoints, and methods
+reuse the frozen plan.
+
+The profile runs two steps and two triplets with the full architecture. The
+full experiment averages paired matrix scores within each complete triplet,
+then averages the valid triplets for each training seed. The across-seed mean
+and sample standard deviation use equal seed weights. Triplet quantiles
+describe the frozen plan's variation. The full output contains per-seed
+training and checkpoint manifests, raw records, JSON and CSV summaries, five
+plots, and resource measurements under the ignored results directory.

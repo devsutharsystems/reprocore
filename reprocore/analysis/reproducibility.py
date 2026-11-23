@@ -15,7 +15,7 @@ from torch.utils.data import Dataset
 
 from reprocore.data import NextTokenDataset, split_documents
 from reprocore.models.transformer import Transformer
-from reprocore.training.checkpoint import load_checkpoint
+from reprocore.training.checkpoint import Checkpoint, load_checkpoint
 from reprocore.training.config import DatasetSource, ExperimentConfig
 
 from .gradients import Batch, extract_gradients, projection_weights
@@ -100,7 +100,10 @@ def _dataset_provenance(config: ExperimentConfig) -> dict:
 
 
 def _load_model(
-    config: ExperimentConfig, checkpoint_path: Path | None
+    config: ExperimentConfig,
+    checkpoint_path: Path | None,
+    *,
+    checkpoint: Checkpoint | None = None,
 ) -> tuple[Transformer, dict]:
     if torch.get_default_dtype() != torch.float32:
         raise ValueError(
@@ -115,7 +118,8 @@ def _load_model(
             "initialization_seed": config.training.seed,
         }
 
-    checkpoint = load_checkpoint(checkpoint_path)
+    if checkpoint is None:
+        checkpoint = load_checkpoint(checkpoint_path)
     try:
         saved = ExperimentConfig.from_mapping(checkpoint.config)
     except (TypeError, ValueError) as exc:

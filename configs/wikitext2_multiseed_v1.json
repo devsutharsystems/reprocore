@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "study": "ReproCore Task 008",
+  "interpretation": "The exploratory Task 007 results informed this protocol, including the primary rank, checkpoint and pooled baseline. This is a planned validation-set robustness study with new training seeds. Formal preregistration and fully independent confirmation are outside its scope.",
+  "historical": {
+    "initialization_seed": 172,
+    "shuffle_seed": 173,
+    "primary_difference": 0.058240651494512956,
+    "valid_primary_triplets": 10,
+    "dataset_manifest_sha256": "b5ce51c46f835d360cae74d566c185fa440f990d851826c7f14bb641e8c745da",
+    "sampling_plan_sha256": "d10116335a619dd156d7daa7eef6eff29592f1158446e8ccc6358d1894bfded2",
+    "summary_sha256": "2b17eb82ac43ad8575fba1181d63b3ea0ac8dc890e7770da0d35d282c97b2604"
+  },
+  "experiment": {
+    "tokenizer": "byte",
+    "dataset": {
+      "source": "wikitext-2-raw-v1",
+      "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+      "max_documents_per_split": 64,
+      "max_bytes_per_document": 2048,
+      "corpus_fingerprint": "6870c4d5b8519f0d60abae66425ef5108ec6d1b43ce43318c1bd1fa51bba0b82"
+    },
+    "model": {
+      "vocab_size": 257,
+      "context_length": 64,
+      "n_layers": 2,
+      "d_model": 64,
+      "n_heads": 4,
+      "mlp_ratio": 2,
+      "dropout": 0.0,
+      "tie_weights": true
+    },
+    "data": {
+      "context_length": 64,
+      "batch_size": 8,
+      "validation_ratio": 0.1,
+      "seed": 181,
+      "num_workers": 0
+    },
+    "training": {
+      "learning_rate": 0.003,
+      "weight_decay": 0.01,
+      "betas": [0.9, 0.999],
+      "epsilon": 1e-8,
+      "max_steps": 80,
+      "grad_clip_norm": 1.0,
+      "eval_interval": 40,
+      "log_interval": 20,
+      "seed": 180,
+      "device": "cpu",
+      "checkpoint_interval": 40,
+      "checkpoint_dir": null,
+      "resume_checkpoint": null,
+      "save_final_checkpoint": false
+    }
+  },
+  "training_seeds": [
+    {"initialization": 180, "shuffle": 181},
+    {"initialization": 182, "shuffle": 183},
+    {"initialization": 184, "shuffle": 185}
+  ],
+  "training_target_tokens_per_seed": 40960,
+  "analysis": {
+    "split": "validation",
+    "checkpoint_steps": [40, 80],
+    "ranks": [2, 4],
+    "candidate_rank": 8,
+    "projections": ["q_proj", "k_proj", "v_proj", "out_proj", "up_proj", "down_proj"],
+    "batch_size": 2,
+    "triplet_count": 12,
+    "sampling_seed": 186,
+    "random_seed": 187,
+    "random_draws": 32,
+    "include_a_only": true
+  },
+  "sampling": {
+    "overlap_bytes": 32,
+    "procedure": "Draw distinct validation articles within each triplet and a uniform article-local window from each. Prioritize articles absent from both Task 007 and earlier Task 008 triplets, then fill from the remaining articles and shuffle role assignment. Retain valid draws with recorded article reuse because 22 historically unused articles cannot fill 72 slots. Redraw if any selected window shares a contiguous sequence of at least 32 source bytes with another window in the same triplet, an earlier Task 008 triplet or Task 007. This screens sampled source text including the shifted target byte when present. Article-local windows have disjoint token positions. Use the same frozen plan across all seeds, checkpoints and methods.",
+    "test_split": "Reconstruct official train and validation from the cached pinned shards and verify exact partition records against the pinned historical full-corpus manifest. Access no test shard or test examples during preparation, profiling, training or analysis."
+  },
+  "primary": {
+    "step": 80,
+    "rank": 2,
+    "methods": ["reproducibility", "energy_pooled"],
+    "outcome": "Fraction of held-out squared Frobenius gradient energy captured by a rank-k orthonormal basis, computed in FP32 on CPU. The signed difference is reproducibility minus pooled energy."
+  },
+  "secondary": {
+    "checkpoint_rank_pairs": [[40, 2], [40, 4], [80, 4]],
+    "baselines": ["energy_average", "energy_a", "random"],
+    "breakdowns": ["attention", "mlp", "layer"],
+    "checkpoint_changes": "Later minus earlier, within the same seed and matched on step-invariant rank, matrix group, triplet and method pair."
+  },
+  "matrix_inclusion": "All six named attention and MLP projection weights in each layer, excluding biases, embeddings, normalization and output head. Fit the existing Task 007 FP32 bases with A and B only. A-only uses A and random uses the prescribed random generator. C is extracted after selection and supplies scores and diagnostics only.",
+  "failure_handling": "Preserve missing or invalid scores and the original numerical-rank and cutoff statuses. Exclude a triplet from a comparison only when at least one prespecified matrix in that group lacks a finite matched score. Count missing records and ties, retain unfavorable values, and report a seed with no valid triplets as unavailable. Fail on inconsistent protocol, plan, checkpoint, dataset or observation identity. Counts of ambiguity use all recorded matrix observations for each method and condition.",
+  "aggregation": "Equal-weight mean over the fixed matrix group in each valid triplet, then equal-weight mean across valid triplets within a seed. Compare seed means with equal seed weight and report sample standard deviation and signs across seeds. Report triplet medians and empirical 10th and 90th percentiles as descriptive summaries. Matrices, triplets and checkpoints are nested within a training run. Triplets are shared across seeds and can reuse articles. No inferential tests, confidence intervals or bootstrap.",
+  "runtime": {
+    "torch_threads": 2,
+    "torch_interop_threads": 1,
+    "profile_steps": [1, 2],
+    "profile_triplets": 2,
+    "profile_policy": "Run the full architecture on the local corpus for the first seed and two triplets at steps 1 and 2 to assess feasibility. Store profile data separately. Train all three study runs from scratch for the frozen full budget."
+  }
+}

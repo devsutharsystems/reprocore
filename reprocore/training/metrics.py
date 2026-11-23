@@ -43,13 +43,19 @@ def write_metrics(
 
 
 def check_metrics_history(
-    path: Path, completed_step: int, elapsed_seconds: float
+    path: Path,
+    completed_step: int,
+    elapsed_seconds: float,
+    *,
+    allow_later_steps: bool = False,
 ) -> Iterator[bytes]:
     """Read complete, consecutive rows through the checkpoint's last step."""
     last_step = 0
     with path.open("rb") as stream:
         for index, line in enumerate(stream, 1):
             if index > completed_step:
+                if allow_later_steps:
+                    break
                 raise ValueError(
                     f"metrics history is ahead of checkpoint step {completed_step}; "
                     "use a checkpoint and run history ending at the same step"

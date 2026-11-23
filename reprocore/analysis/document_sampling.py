@@ -104,6 +104,8 @@ def make_triplet_plan(
     batch_size: int,
     triplet_count: int,
     seed: int,
+    reference_plan: dict | None = None,
+    overlap_bytes: int | None = None,
 ) -> dict:
     """Draw six (or 3 * batch_size) distinct articles per triplet before analysis."""
     _validate_sampling(batch_size, triplet_count, seed)
@@ -122,15 +124,72 @@ def make_triplet_plan(
         raise ValueError(
             f"triplets require at least {size} distinct articles, got {len(pool)}"
         )
+    if overlap_bytes is not None and not 1 <= overlap_bytes <= corpus.context_length:
+        raise ValueError("overlap_bytes must be between one and the context length")
+    content_by_id = {
+        article.document_id: article.content for article in dataset.articles
+    }
+
+    def source_fragments(example: dict) -> set[bytes]:
+        if overlap_bytes is None:
+            return set()
+        content = content_by_id[example["document_id"]][
+            example["token_start"] : example["token_end_exclusive"]
+        ]
+        return {
+            content[start : start + overlap_bytes]
+            for start in range(len(content) - overlap_bytes + 1)
+        }
+
+    historical_documents, seen_fragments = set(), set()
+    if reference_plan is not None:
+        for field, expected in (
+            ("corpus_fingerprint", corpus.source.corpus_fingerprint),
+            ("split", split),
+            ("context_length", corpus.context_length),
+        ):
+            if reference_plan[field] != expected:
+                raise ValueError(f"reference triplet plan has incompatible {field}")
+        for triplet in reference_plan["triplets"]:
+            for role in ("a", "b", "c"):
+                for entry in triplet[f"batch_{role}"]:
+                    expected = dataset.example_record(entry["index"])
+                    if expected != {key: entry[key] for key in expected}:
+                        raise ValueError(
+                            "reference triplet window differs from the corpus"
+                        )
+                    historical_documents.add(entry["document_id"])
+                    seen_fragments.update(source_fragments(entry))
 
     rng = random.Random(seed)
     prior_document_roles = defaultdict(set)
     seen_indices, seen_contexts = set(), set()
     triplets = []
     for triplet_id in range(1, triplet_count + 1):
-        for attempt in range(1, 1025):
+        preferred = (
+            [
+                i
+                for i in pool
+                if article_records[i]["document_id"] not in historical_documents
+                and article_records[i]["document_id"] not in prior_document_roles
+            ]
+            if reference_plan is not None
+            else []
+        )
+        preferred_set = set(preferred)
+        other = [i for i in pool if i not in preferred_set]
+        duplicate_rejections = overlap_rejections = 0
+        for _ in range(1024):
             examples = []
-            for article_index in rng.sample(pool, size):
+            if preferred:
+                preferred_count = min(len(preferred), size)
+                drawn = rng.sample(preferred, preferred_count) + rng.sample(
+                    other, size - preferred_count
+                )
+                rng.shuffle(drawn)
+            else:
+                drawn = rng.sample(pool, size)
+            for article_index in drawn:
                 index = rng.choice(dataset.document_indices(article_index))
                 entry = dataset.example_record(index)
                 # The input excludes the final shifted target. EOD only occurs
@@ -141,14 +200,28 @@ def make_triplet_plan(
                 ]
                 entry["context_sha256"] = sha256(context).hexdigest()
                 examples.append(entry)
-            if len({entry["context_sha256"] for entry in examples}) == size:
-                break
+            if len({entry["context_sha256"] for entry in examples}) != size:
+                duplicate_rejections += 1
+                continue
+            fragments = [source_fragments(entry) for entry in examples]
+            combined = set().union(*fragments)
+            if len(combined) != sum(map(len, fragments)) or seen_fragments & combined:
+                overlap_rejections += 1
+                continue
+            seen_fragments.update(combined)
+            break
         else:
             raise ValueError(
-                f"cannot draw triplet {triplet_id} with {size} distinct contexts after 1024 attempts"
+                f"cannot draw triplet {triplet_id} with {size} distinct, screened contexts "
+                "after 1024 attempts"
             )
 
-        triplet = {"triplet": triplet_id, "duplicate_context_rejections": attempt - 1}
+        triplet = {
+            "triplet": triplet_id,
+            "duplicate_context_rejections": duplicate_rejections,
+        }
+        if overlap_bytes is not None:
+            triplet["source_overlap_rejections"] = overlap_rejections
         for offset, role in enumerate(("a", "b", "c")):
             entries = examples[offset * batch_size : (offset + 1) * batch_size]
             for entry in entries:
@@ -161,6 +234,10 @@ def make_triplet_plan(
                         prior_document_roles[document]
                     ),
                 )
+                if reference_plan is not None:
+                    entry["document_seen_in_reference"] = (
+                        document in historical_documents
+                    )
             triplet[f"batch_{role}"] = entries
         for role in ("a", "b", "c"):
             for entry in triplet[f"batch_{role}"]:
@@ -168,7 +245,7 @@ def make_triplet_plan(
                 seen_contexts.add(entry["context_sha256"])
                 prior_document_roles[entry["document_id"]].add(role)
         triplets.append(triplet)
-    return {
+    plan = {
         "schema_version": 1,
         "corpus_fingerprint": corpus.source.corpus_fingerprint,
         "split": split,
@@ -193,3 +270,31 @@ def make_triplet_plan(
         },
         "triplets": triplets,
     }
+    if reference_plan is not None:
+        plan["sampling_counts"].update(
+            historical_documents=len(historical_documents),
+            historically_unused_documents_available=len(pool)
+            - len(historical_documents),
+            historical_documents_reused=len(
+                historical_documents & prior_document_roles.keys()
+            ),
+            historically_unused_documents_sampled=len(
+                prior_document_roles.keys() - historical_documents
+            ),
+            repeat_article_draws_within_plan=size * triplet_count
+            - len(prior_document_roles),
+        )
+        plan["protocol"] += (
+            " Prioritize historically unused articles that have yet to be drawn, "
+            "then fill remaining slots from the rest and randomize role assignment."
+        )
+    if overlap_bytes is not None:
+        plan["overlap_bytes"] = overlap_bytes
+        plan["sampling_counts"]["source_overlap_rejections"] = sum(
+            t["source_overlap_rejections"] for t in triplets
+        )
+        plan["protocol"] += (
+            f" Reject any draw with {overlap_bytes} contiguous source bytes shared "
+            "within a triplet, across this plan or with an optional reference plan."
+        )
+    return plan
