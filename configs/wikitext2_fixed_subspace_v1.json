@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "source": {
+    "initialization_seed": 180,
+    "shuffle_seed": 181,
+    "step": 80,
+    "checkpoint_sha256": "45a465b84eea93f9c8bce682184a35687ab4cec958bb5add596109d7ef6bfdd4",
+    "training_manifest_sha256": "8f95054bf1b037a262ae45db6e1f4ddc0f89124f1b5505cef7e99e4df798cd88",
+    "task008_protocol_sha256": "7ff9f0699845bca8325b45a017ecf3c427945c1d5a0ac4e1961d681e921edc89",
+    "task008_sampling_plan_sha256": "7c9ecc780a304876a0f651c40b3056033d22eaa0de0b50863ae19887f5e24ff3",
+    "task008_dataset_manifest_sha256": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652",
+    "full_corpus_manifest_sha256": "b5ce51c46f835d360cae74d566c185fa440f990d851826c7f14bb641e8c745da"
+  },
+  "selection": {
+    "candidate_rank": 8,
+    "rank": 4,
+    "projection_count": 12,
+    "batch_size": 8,
+    "sampling_seed": 220
+  },
+  "continuation": {
+    "context_length": 64,
+    "batch_size": 8,
+    "shuffle_seed": 221,
+    "tail_scale": 1.0,
+    "training": {
+      "max_steps": 40,
+      "eval_interval": 10,
+      "learning_rate": 0.003,
+      "weight_decay": 0.01,
+      "betas": [0.9, 0.999],
+      "epsilon": 1e-8,
+      "grad_clip_norm": 1.0,
+      "device": "cpu"
+    }
+  },
+  "runtime": {
+    "threads": 2,
+    "interop_threads": 1,
+    "profile_steps": 2,
+    "max_profile_peak_rss_bytes": 2147483648,
+    "max_projected_pilot_seconds": 180
+  }
+}
