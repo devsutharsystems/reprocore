@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "study": "Task 013 controlled exploratory warm-start optimizer evaluation",
+  "informed_by": "Task 012's single-run Delta of -0.009780 nats/token influenced this study. Seed 180 and calibration plan A are reused from that pilot, with new schedules. This is not an independent preregistered confirmation.",
+  "git_head": "4a0d296e706a20cf2e7a8ff6f4a3dde88a1afd45",
+  "source": {
+    "task008_protocol_sha256": "7ff9f0699845bca8325b45a017ecf3c427945c1d5a0ac4e1961d681e921edc89",
+    "task008_sampling_plan_sha256": "7c9ecc780a304876a0f651c40b3056033d22eaa0de0b50863ae19887f5e24ff3",
+    "task008_dataset_manifest_sha256": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652",
+    "full_corpus_manifest_sha256": "b5ce51c46f835d360cae74d566c185fa440f990d851826c7f14bb641e8c745da",
+    "step": 80
+  },
+  "checkpoints": [
+    {
+      "initialization_seed": 180,
+      "shuffle_seed": 181,
+      "checkpoint_sha256": "45a465b84eea93f9c8bce682184a35687ab4cec958bb5add596109d7ef6bfdd4",
+      "training_manifest_sha256": "8f95054bf1b037a262ae45db6e1f4ddc0f89124f1b5505cef7e99e4df798cd88"
+    },
+    {
+      "initialization_seed": 182,
+      "shuffle_seed": 183,
+      "checkpoint_sha256": "89a9d3fc2dde82fff3433f07c1596a74ee2727b0f845db6f75afb685da94da88",
+      "training_manifest_sha256": "b3f60c8e19abe34b1d6038a3de5cbba470af8b6c64a77c84f54701b526a425b2"
+    },
+    {
+      "initialization_seed": 184,
+      "shuffle_seed": 185,
+      "checkpoint_sha256": "66baba5695583e89bf3ebbf8cfd63a08d8c1112156531478326d637117b1909b",
+      "training_manifest_sha256": "b924cfdcd6fe8b6e76b7337fefd4aad5087ce659ee7cea045c5e9f6558481e6f"
+    }
+  ],
+  "dataset": {
+    "source": "wikitext-2-raw-v1",
+    "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "corpus_fingerprint": "6870c4d5b8519f0d60abae66425ef5108ec6d1b43ce43318c1bd1fa51bba0b82",
+    "train_validation_fingerprint": "446db407a0e1b2d958611845b782750f08a5f4e7453177ec0b28b8856f45e675",
+    "max_documents_per_split": 64,
+    "max_bytes_per_document": 2048,
+    "train_windows": 1984,
+    "validation_windows": 1860,
+    "validation_target_tokens": 119040,
+    "tokenizer": "byte"
+  },
+  "model": {
+    "vocab_size": 257,
+    "context_length": 64,
+    "n_layers": 2,
+    "d_model": 64,
+    "n_heads": 4,
+    "mlp_ratio": 2,
+    "dropout": 0.0,
+    "tie_weights": true
+  },
+  "model_parameter_count": 87616,
+  "expected_state_bytes": {
+    "reproducibility": 219840,
+    "energy_pooled": 219840,
+    "restarted_adamw": 701072
+  },
+  "selection": {
+    "candidate_rank": 8,
+    "rank": 4,
+    "projection_count": 12,
+    "batch_size": 8,
+    "plans": {
+      "A": 220,
+      "B": 221
+    },
+    "eligible_matrices": {
+      "blocks.0.attn.q_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.attn.k_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.attn.v_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.attn.out_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.mlp.up_proj.weight": [
+        128,
+        64
+      ],
+      "blocks.0.mlp.down_proj.weight": [
+        64,
+        128
+      ],
+      "blocks.1.attn.q_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.attn.k_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.attn.v_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.attn.out_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.mlp.up_proj.weight": [
+        128,
+        64
+      ],
+      "blocks.1.mlp.down_proj.weight": [
+        64,
+        128
+      ]
+    },
+    "procedure": "Use random.Random(seed) to sample 16 ordered distinct official train articles, then one uniform article-local window per article. For plan B the article pool excludes plan A's sampled documents. First eight form gradient A and last eight gradient B. Reject duplicate input contexts, document IDs, or overlapping spans, with no redraw. Both selectors share the same two unclipped FP32 gradients at the unmodified warm start. Reuse Task 012's Task 007 selector, numerical-rank tests, and cutoff-tie rules."
+  },
+  "continuation": {
+    "context_length": 64,
+    "batch_size": 8,
+    "tail_scale": 1.0,
+    "training": {
+      "max_steps": 40,
+      "eval_interval": 10,
+      "learning_rate": 0.003,
+      "weight_decay": 0.01,
+      "betas": [
+        0.9,
+        0.999
+      ],
+      "epsilon": 1e-08,
+      "grad_clip_norm": 1.0,
+      "device": "cpu"
+    },
+    "schedules": {
+      "1": 230,
+      "2": 231
+    },
+    "procedure": "Use random.Random(seed).sample on ordered official train window indices without replacement, excluding the union of the exact presampled windows in both calibration plans. Group into adjacent minibatches. Reuse the same schedule across all seeds, plans, and methods.",
+    "evaluation_steps": [
+      0,
+      10,
+      20,
+      30,
+      40
+    ],
+    "validation": "Full token-weighted next-token cross-entropy in nats over the prepared official validation partition in fixed window order."
+  },
+  "optimizer": {
+    "dtype": "float32",
+    "compute": "CPU; deterministic PyTorch; highest FP32 matmul precision; AdamW foreach=False.",
+    "projected_update": [
+      "H = U.T @ G",
+      "M = beta1 * M + (1 - beta1) * H",
+      "V = beta2 * V + (1 - beta2) * H.square()",
+      "Mhat = M / (1 - beta1**t)",
+      "Vhat = V / (1 - beta2**t)",
+      "D = U @ (Mhat / (sqrt(Vhat) + eps)) + tail_scale * (G - U @ H)",
+      "W = (1 - lr * weight_decay) * W - lr * D"
+    ],
+    "parameter_rules": "Clone step-80 weights. All moments and counters start at zero (ordinary AdamW allocates lazily). Apply global L2 clipping before updating. Keep U fixed. Use ordinary decoupled AdamW once on each unique common parameter, and on all unique parameters in the reference.",
+    "reference_reuse": "Run restarted full AdamW once per initial model and schedule. Both calibration-plan blocks reference that same run ID."
+  },
+  "primary": {
+    "endpoint": 40,
+    "delta": "validation_loss(reproducibility) - validation_loss(energy_pooled)",
+    "sign": "Negative favors reproducibility; positive favors pooled energy; exact equality of stored losses is a tie.",
+    "aggregation": "Average valid paired Deltas equally within each of the three frozen seeds, then average the three seed means equally and report sample SD (ddof=1). If any seed has no valid pair the primary mean and SD are unavailable. With partial coverage label the primary as incomplete. Report all cell Deltas and counts.",
+    "incomplete_sensitivity": "Show the pooled available-pair mean, the equal-weight mean of complete seeds, and the three-seed equal-weight mean restricted to plan/schedule cells valid for all three seeds. Omit an estimate if its subset is empty.",
+    "inference": "Descriptive exploratory results. A negative mean repeats the aggregate direction; a positive mean reverses it; a tie or unavailable primary is inconclusive. Report consistency across seeds and blocks without significance claims."
+  },
+  "secondary": [
+    "Initial loss, final loss, and initial minus final loss per arm",
+    "Per-update training loss and full validation trajectories",
+    "Mean and median of available paired block Deltas, win/loss/tie counts, and best and worst valid block",
+    "Plan B minus A Delta by seed at fixed schedule; schedule 2 minus 1 Delta by seed at fixed plan",
+    "Per-seed outcomes and projected minus full AdamW reference gaps",
+    "Optimizer-step and full training-step time, calibration time, arm wall time, full execution wall time, and process peak RSS",
+    "Persistent optimizer-state storage by role and reduction versus full AdamW"
+  ],
+  "invalid_policy": {
+    "calibration_failure": "Duplicate/overlapping calibration windows, incomplete calibration, any extraction failure, insufficient numerical rank or unresolved cutoff under Task 012 checks invalidates both projected comparisons for that model/plan. Preserve selector diagnostics and exact reason. No replacement.",
+    "nonfinite_gradient": "Reject a nonfinite or non-clippable gradient (including nonfinite global norm). During calibration also record selector status for any affected matrices.",
+    "nonfinite_loss": "Reject nonfinite training or evaluation loss through the checked loss path.",
+    "missing_checkpoint": "Preserve a preflight failure for the affected historical model. Do not train if any checkpoint or corpus prerequisite fails.",
+    "invalid_optimizer_state": "Reject nonfinite moments, negative second moments, invalid counters, frozen-basis drift, wrong partition/settings, or failed snapshot validation/replay.",
+    "state_memory_mismatch": "Reject missing or mismatched persistent state schema, storage versus frozen budgets, or unequal projected allocation within a block.",
+    "unexpected_missing_parameter": "Reject a parameter or gradient missing from the frozen trainable partition or any missing update. Each unique parameter's state counter must equal the completed step.",
+    "incomplete_training_schedule": "Reject any mismatch or omission in realized windows, update steps, validation steps or final endpoint. An interrupted process has no valid result for unfinished arms.",
+    "pairing": "Only complete valid projected pairs enter primary aggregation. Preserve all attempted configurations and any available measured rows. Reference failures are reported separately and leave valid projected comparisons eligible."
+  },
+  "memory": {
+    "persistent": "Actual owned tensor storages after initialization, first and final updates. Count projected first and second moments and int64 counters, frozen bases, and ordinary AdamW first and second moments and FP32 counters separately. Model bytes count unique model parameters separately.",
+    "excluded": "Model weights, gradients, activations, transient updates, saved snapshots, calibration buffers, and Python overhead are outside optimizer-state bytes. Process peak RSS includes process allocations and is a cumulative high-water mark."
+  },
+  "runtime": {
+    "threads": 2,
+    "interop_threads": 1,
+    "python_major_minor": [
+      3,
+      12
+    ],
+    "torch_version": "2.15.0",
+    "profile_steps": 2,
+    "profile_block": {
+      "initialization_seed": 180,
+      "plan": "A",
+      "schedule": "1"
+    },
+    "replay_interruption_step": 20,
+    "max_profile_peak_rss_bytes": 2147483648,
+    "max_estimated_study_seconds": 300,
+    "max_estimated_artifact_bytes": 67108864,
+    "projection": "Six joint calibrations, 30 unique forty-step arms with five full evaluations each, and replay of 20 updates plus two evaluations for each of the three arms of the first block. Use the slower measured step and validation rates per method, per-arm profile wall time as overhead, and profile wall time. Count frozen files and the current profile, extrapolate final and interruption snapshots per method, budget two copies of fixed per-arm JSON and three copies of measured row sizes at full step/evaluation counts with 128 bytes of padding per row, and reserve 8 MiB for other reports and plots.",
+    "execution": "Sequential CPU arms and sequential replay. No simultaneous training arms.",
+    "cpu_rng_seed": 0,
+    "projection_correction": "The first profile passed arm validity and exact replay but its storage estimator scaled the full fixed per-arm schemas and hashes by 40/2. The corrected estimate separates fixed records and variable rows. The 64 MiB cap and all scientific inputs and procedures carry forward. The first profile and protocol are preserved."
+  }
+}

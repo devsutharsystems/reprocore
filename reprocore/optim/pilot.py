@@ -387,6 +387,8 @@ def advance_arm(
     completed: int,
     stop: int,
     final_step: int,
+    require_all_gradients: bool = False,
+    on_training_row=None,
 ) -> tuple[list[dict], list[dict]]:
     """Follow the stored schedule, indexing it by completed continuation updates."""
     if not 0 <= completed < stop <= final_step <= len(batches):
@@ -402,6 +404,12 @@ def advance_arm(
             arm.model, _batch(dataset, indices), CPU, f"step {step}"
         )
         loss.backward()
+        if require_all_gradients:
+            missing = [name for name, p in arm.parameters.items() if p.grad is None]
+            if missing:
+                raise ValueError(
+                    f"missing parameter gradients at step {step}: {missing}"
+                )
         gradient_norm = _check_gradients(arm.model, settings.grad_clip_norm, step)
         before_update = perf_counter() - start
 
@@ -430,6 +438,8 @@ def advance_arm(
                 + optimizer_seconds,
             }
         )
+        if on_training_row is not None:
+            on_training_row(training_rows[-1])
         if step % settings.eval_interval == 0 or step == final_step:
             validation_rows.append(_evaluation(arm, validation, step))
     return training_rows, validation_rows
