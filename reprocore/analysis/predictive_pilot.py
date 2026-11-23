@@ -201,7 +201,12 @@ def _prepare_methods(name, triplet_id, shape, a, b, settings):
     return selected, diagnostics, seeds
 
 
-def _measure(model, dataset, triplets, settings, step) -> list[dict]:
+def _measure(
+    model, dataset, triplets, settings, step, *, evaluation_dataset=None
+) -> list[dict]:
+    """Measure fixed triplets with a separate C dataset for cross-split evaluation."""
+    if evaluation_dataset is None:
+        evaluation_dataset = dataset
     weights = _projections(model, settings)
     rows = []
     with torch.random.fork_rng(devices=[]):
@@ -220,7 +225,7 @@ def _measure(model, dataset, triplets, settings, step) -> list[dict]:
             }
 
             # C is read only after every basis for the triplet has been selected.
-            c, error_c = _extract(model, dataset, indices["c"])
+            c, error_c = _extract(model, evaluation_dataset, indices["c"])
             for name, (selections, selection_diagnostics, seeds) in prepared.items():
                 measured, gradient_diagnostics = evaluate_bases(
                     {"a": a.get(name), "b": b.get(name), "c": c.get(name)}, selections

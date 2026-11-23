@@ -102,7 +102,7 @@ def _matched_triplets(by_triplet: dict, matrices: list[str], baseline: str) -> d
     }
 
 
-def summarize(raw: dict) -> dict:
+def summarize(raw: dict, *, include_projection_groups: bool = False) -> dict:
     """Use a fixed design so missing rows cannot shrink eligible matrix sets."""
     design = raw["design"]
     steps, ranks = design["checkpoint_steps"], design["ranks"]
@@ -115,6 +115,8 @@ def summarize(raw: dict) -> dict:
     for matrix, labels in matrices.items():
         for group in (labels["family"], f"layer_{labels['layer']}"):
             groups.setdefault(group, []).append(matrix)
+        if include_projection_groups:
+            groups.setdefault(labels["projection"], []).append(matrix)
 
     conditions = {
         (seed, step, rank): {triplet["triplet"]: {} for triplet in plan}

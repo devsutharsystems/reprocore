@@ -443,3 +443,80 @@ and sample standard deviation use equal seed weights. Triplet quantiles
 describe the frozen plan's variation. The full output contains per-seed
 training and checkpoint manifests, raw records, JSON and CSV summaries, five
 plots, and resource measurements under the ignored results directory.
+
+## Frozen official test evaluation
+
+Task 009 uses the Task 008 checkpoints from initialization and shuffle seed
+pairs 180/181, 182/183, and 184/185. Task 008 selected and scored directions
+with validation text. Task 009 selects directions with validation gradients
+A and B, then scores them against official test gradient C. Earlier work
+accessed test bytes for corpus manifests and duplicate checks. Test gradient
+outcomes were held back during method development. The validation findings
+informed this frozen evaluation, which has no independent formal
+preregistration and measures predictive gradient energy.
+
+The [versioned protocol](configs/wikitext2_heldout_test_v1.json) fixes step 80,
+selected rank 2, candidate rank 8, and the signed comparison of
+reproducibility-aligned selection minus pooled-gradient energy. It also fixes
+rank 4 at step 80 and ranks 2 and 4 at step 40 as descriptive analyses. The
+paired primary score gives equal weight to all 12 attention and MLP projection
+matrices in a complete triplet, to each complete triplet within one seed, and
+to the three training seeds. An invalid primary matrix pair makes its whole
+triplet incomplete. The reported SD is the sample SD across training seeds.
+
+The plan uses two article-local windows per minibatch. A and B draw from
+four distinct validation articles in each triplet, and C draws from two
+distinct test articles. It records article IDs, split and article window
+indices, token ranges including shifted targets, content hashes, retry
+reasons, and article reuse. The overlap screen compares sampled source
+fragments across all roles and triplets. The corpus remains the same pinned
+WikiText-2 preprocessing, which caps the sample pools by article count and
+retained bytes.
+
+The three commands use cached shards and existing checkpoints. Preparation
+writes the protocol, plan, corpus, checkpoint verification, and source hashes
+before any gradient scoring. The profile uses the first two Task 008
+validation-only triplets at the first saved checkpoint for seed 180 and
+writes resource measurements. The canonical run reserves its experiment
+directory before scoring and saves raw JSON shards per checkpoint, their
+hash index, JSON and CSV summaries, timing and peak RSS, and five plots.
+
+```bash
+common=(--corpus-dir data/wikitext-2-raw-v1
+        --task008-dir results/task008_multiseed
+        --reference-dir results/task007_predictive_pooled
+        --output-dir results/task009_heldout_test)
+
+.venv/bin/python -m scripts.run_heldout_test prepare \
+  --protocol configs/wikitext2_heldout_test_v1.json "${common[@]}"
+.venv/bin/python -m scripts.run_heldout_test profile "${common[@]}"
+.venv/bin/python -m scripts.run_heldout_test run "${common[@]}"
+```
+
+The canonical run completed all 36 primary triplets and all 432 matrix
+comparisons. The frozen plan used 48 validation articles and 24 test
+articles, without retries or article reuse. Primary results are percentage
+points of test gradient energy captured by reproducibility minus pooled energy.
+
+| Initialization / shuffle seed | Task 009 validation → test | Task 008 validation → validation |
+| --- | ---: | ---: |
+| 180 / 181 | −1.73 | +3.98 |
+| 182 / 183 | +0.59 | +7.84 |
+| 184 / 185 | +3.28 | +3.05 |
+| Equal-seed mean | +0.71 | +4.96 |
+| Sample SD across seeds | 2.51 | 2.54 |
+
+At step 80 and rank 2, the mean captured fractions were 68.88% for
+reproducibility, 68.16% for pooled energy, 65.67% for average energy, 63.36%
+for A-only energy, and 2.86% for random bases. All methods shared the complete
+primary triplets. The primary advantage was much smaller on test, with a
+negative result for one seed. The same three trained models and different
+held-out sampling protocols make this a descriptive transfer check. The
+primary result alone provides insufficient evidence to start optimizer
+development.
+
+The test run took 26.84 seconds and reached 249.36 MiB peak process RSS on
+CPU. The validation-only profile took 1.34 seconds and reached 188.58 MiB.
+Protocol and plan hashes are in `results/task009_heldout_test/frozen_inputs.json`.
+The seed table, triplet distributions, diagnostic counts, and secondary
+comparisons are in `results/task009_heldout_test/experiment/summary.json`.

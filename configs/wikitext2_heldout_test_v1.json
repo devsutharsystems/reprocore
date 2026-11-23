@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "study": "ReproCore Task 009",
+  "interpretation": "The Task 007 and Task 008 validation findings informed this protocol. Task 008 selected and evaluated gradients on validation text. Task 009 selects on validation text and evaluates on official test text. Earlier work accessed test bytes for corpus manifest and duplicate-integrity checks. Test gradient outcomes were not used to develop or select these methods. This study is a frozen predictive-gradient evaluation informed by prior evidence, without independent formal preregistration or optimizer-performance evidence.",
+  "task008": {
+    "protocol_sha256": "7ff9f0699845bca8325b45a017ecf3c427945c1d5a0ac4e1961d681e921edc89",
+    "sampling_plan_sha256": "7c9ecc780a304876a0f651c40b3056033d22eaa0de0b50863ae19887f5e24ff3",
+    "dataset_manifest_sha256": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652",
+    "summary_sha256": "1b4b704cc9c0a667485690f892979e5148229aadd9b5939b294916bfe519351f",
+    "full_corpus_manifest_sha256": "b5ce51c46f835d360cae74d566c185fa440f990d851826c7f14bb641e8c745da"
+  },
+  "training_seeds": [
+    {"initialization": 180, "shuffle": 181, "training_manifest_sha256": "8f95054bf1b037a262ae45db6e1f4ddc0f89124f1b5505cef7e99e4df798cd88"},
+    {"initialization": 182, "shuffle": 183, "training_manifest_sha256": "b3f60c8e19abe34b1d6038a3de5cbba470af8b6c64a77c84f54701b526a425b2"},
+    {"initialization": 184, "shuffle": 185, "training_manifest_sha256": "b924cfdcd6fe8b6e76b7337fefd4aad5087ce659ee7cea045c5e9f6558481e6f"}
+  ],
+  "training_provenance": {
+    "tokenizer": "byte",
+    "dataset": {
+      "source": "wikitext-2-raw-v1",
+      "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+      "max_documents_per_split": 64,
+      "max_bytes_per_document": 2048,
+      "corpus_fingerprint": "6870c4d5b8519f0d60abae66425ef5108ec6d1b43ce43318c1bd1fa51bba0b82"
+    },
+    "model": {
+      "vocab_size": 257, "context_length": 64, "n_layers": 2, "d_model": 64,
+      "n_heads": 4, "mlp_ratio": 2, "dropout": 0.0, "tie_weights": true
+    }
+  },
+  "analysis": {
+    "checkpoint_steps": [40, 80],
+    "ranks": [2, 4],
+    "candidate_rank": 8,
+    "projections": ["q_proj", "k_proj", "v_proj", "out_proj", "up_proj", "down_proj"],
+    "batch_size": 2,
+    "triplet_count": 12,
+    "sampling_seed": 190,
+    "random_seed": 191,
+    "random_draws": 32,
+    "include_a_only": true
+  },
+  "sampling": {
+    "role_splits": {"a": "validation", "b": "validation", "c": "test"},
+    "overlap_bytes": 32,
+    "max_attempts_per_triplet": 1024,
+    "procedure": "Use Python Random seeded once with sampling_seed. Draw ordered validation articles for A and B together and ordered test articles for C separately. Prioritize articles absent from earlier accepted triplets in the same split, then fill from the remaining articles and shuffle the role assignment within each split. Draw one uniform document-local window per article. Screen context hashes, window identity and shared contiguous source fragments of at least overlap_bytes bytes within each triplet and against all earlier accepted windows in this plan, including the shifted target when it is a source byte. Redraw the entire triplet on a screening rejection and record its attempt number and every applicable reason. Reject an insufficient pool or exhausted retry budget before outcomes and preserve the planned triplet and batch counts. Record article reuse. Use the same frozen plan for every training seed, checkpoint, rank and method."
+  },
+  "primary": {
+    "step": 80,
+    "rank": 2,
+    "methods": ["reproducibility", "energy_pooled"],
+    "outcome": "Squared Frobenius gradient energy captured on C, as a fraction of the full C gradient energy.",
+    "difference": "reproducibility minus pooled-gradient energy"
+  },
+  "secondary": {
+    "checkpoint_rank_pairs": [[40, 2], [40, 4], [80, 4]],
+    "baselines": ["energy_average", "energy_a", "random"],
+    "breakdowns": ["attention_vs_mlp", "projection_type", "layer"],
+    "method_capture_cohort": "At each checkpoint and rank, use triplets on which all five methods score all prespecified matrices. Average matrices within triplets, then triplets within seeds, and seeds equally. Report eligibility and counts for each method and the joint cohort.",
+    "checkpoint_and_rank_changes": "For pooled energy comparisons, compute later step minus earlier step at each rank and rank 4 minus rank 2 at each step, matching complete triplets within each seed. Descriptive only."
+  },
+  "selection": {
+    "precision": "FP32 CPU, model evaluation mode, separate backward graphs for mean next-token cross-entropy, without clipping or updates.",
+    "ordering": "Finalize bases for all matrices, ranks and methods using A and B before extracting the one C gradient per triplet and checkpoint. Reuse that gradient for every score.",
+    "reproducibility": "Use existing resolved leading left SVD candidate spaces from A and B, pair principal directions, then use the reduced QR span of the top-k paired midpoints.",
+    "energy_pooled": "Leading rank-k left SVD subspace of torch.cat([G_A, G_B], dim=1).",
+    "energy_average": "Leading rank-k left SVD subspace of (G_A + G_B) / 2.",
+    "energy_a": "Leading rank-k left SVD subspace of G_A.",
+    "random": "Mean held-out score of 32 seeded FP32 Gaussian reduced-QR bases of rank k. Each CPU generator seed is formed from the first eight SHA-256 bytes, interpreted big-endian, of random_seed:triplet:full_matrix_name:k. Reuse across checkpoints and models.",
+    "cutoffs": "Keep the existing numerical-rank and cutoff guards. Gradient SVD rank and ties use max(shape) * eps(FP32) * sigma_max. Principal alignment uses ambient dimension * eps(FP32). Test rank is diagnostic only."
+  },
+  "matrix_inclusion": "Use every named attention and MLP projection weight in both layers, for 12 matrices. Exclude biases, embeddings, normalization and the language-model head.",
+  "failure_handling": "A score is valid only with selection status ok and a finite captured fraction in [0,1]. Preserve missing, zero and nonfinite evaluation gradients and all existing selection rank, cutoff and failure statuses. A primary triplet is incomplete if any of its 12 prespecified paired scores is invalid or missing. Use the same complete-matrix rule for secondary comparisons within their specified groups. Preserve and count invalid and negative observations. Reject mismatched input provenance or measurement identities. A seed with no complete triplets is unavailable, and the planned three-seed mean and SD are unavailable if any seed is unavailable. Keep any partial output from a started evaluation and require explicit documentation of bugs and impacts before any corrected run.",
+  "aggregation": "Within each complete triplet average paired matrix differences equally. Within each seed average complete triplets equally. Across the three independent seeds use an equal-weight mean and sample SD. Report signs, median and linear empirical 10th and 90th percentiles. Matrices and triplets are nested and the plan is shared across models. No significance tests.",
+  "runtime": {
+    "torch_threads": 2,
+    "torch_interop_threads": 1,
+    "profile_triplets": 2,
+    "profile_policy": "Profile the first training seed at the first checkpoint using the prefix of the pinned Task 008 validation-only plan. Use the full architecture, methods and ranks, and report timing and peak RSS only. Complete the profile from the same source and frozen inputs before starting the one-pass test evaluation."
+  }
+}
