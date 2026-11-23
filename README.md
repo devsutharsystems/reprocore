@@ -545,3 +545,17 @@ triplet, then to triplets within each seed, and then to training seeds. The
 historical Task 008 validation and Task 009 frozen test summaries are included
 for context. A/B plans and C pools both differed between those studies, so
 their comparison cannot identify a causal distribution-shift effect.
+
+### Task 011 · Multi-plan gradient predictive robustness
+
+Task 011 crosses three A/B selection plans with three held-out C plans
+using only official WikiText-2 validation gradients and the original Task 008
+checkpoints. At step 80 and rank 2, reproducibility captured **1.676 pp**
+more held-out energy on average than pooled-gradient energy (seed sample SD
+**2.061 pp**). It led in 22 of 27 seed–plan combinations, with sign changes
+across both sampling dimensions and a negative mean for one seed.
+
+The [Task 011 report](docs/task011_multiplan_predictive_robustness.md) records
+the frozen protocol, provenance, crossed results, validity sensitivity,
+secondary diagnostics, and reproduction commands. Artifacts are under
+`results/task011_multiplan_predictive/`.

@@ -1,0 +1,217 @@
+{
+  "schema_version": 1,
+  "study": "ReproCore Task 011",
+  "git_head": "5f9c57b1046a5d92251ded13cb5c1683619fe52d",
+  "interpretation": "The exploratory Task 007–010 results informed this frozen design. It is not an independent preregistered confirmation. The estimands describe the chosen validation plans and frozen Task 008 checkpoints. Plan combinations, triplets and matrices share sampling and model inputs. Results measure gradient capture and do not establish optimizer performance.",
+  "hypothesis": "Across the predetermined crossed validation plans, reproducibility-aligned rank-2 selection has positive mean held-out gradient capture advantage over equal-rank pooled energy. Report how often the advantage is strictly positive and how often its sign changes across plans.",
+  "provenance": {
+    "task008_protocol_sha256": "7ff9f0699845bca8325b45a017ecf3c427945c1d5a0ac4e1961d681e921edc89",
+    "task008_dataset_manifest_sha256": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652",
+    "audited_full_manifest_sha256": "b5ce51c46f835d360cae74d566c185fa440f990d851826c7f14bb641e8c745da",
+    "dataset": {
+      "source": "wikitext-2-raw-v1",
+      "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+      "max_documents_per_split": 64,
+      "max_bytes_per_document": 2048,
+      "corpus_fingerprint": "6870c4d5b8519f0d60abae66425ef5108ec6d1b43ce43318c1bd1fa51bba0b82"
+    },
+    "train_validation_fingerprint": "446db407a0e1b2d958611845b782750f08a5f4e7453177ec0b28b8856f45e675",
+    "validation_content_sha256": "7d0bb97d95cfed0f9e3f094f70cdb2ebe0b932e50514bbe380074d834aac5ace",
+    "validation_shard_sha256": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+    "architecture": {
+      "vocab_size": 257,
+      "context_length": 64,
+      "n_layers": 2,
+      "d_model": 64,
+      "n_heads": 4,
+      "mlp_ratio": 2,
+      "dropout": 0.0,
+      "tie_weights": true
+    },
+    "tokenizer": "byte",
+    "task008_sampling_plan_sha256": "7c9ecc780a304876a0f651c40b3056033d22eaa0de0b50863ae19887f5e24ff3"
+  },
+  "training_seeds": [
+    {
+      "initialization": 180,
+      "shuffle": 181,
+      "training_manifest_sha256": "8f95054bf1b037a262ae45db6e1f4ddc0f89124f1b5505cef7e99e4df798cd88",
+      "training_metadata_sha256": "6c2175f651f9eb8eab75c0599aba590a6992f2902f370faf8fa2cc8e3e8ad2c5",
+      "metrics_sha256": "b35268585db3a6c361cb1aaa7c86283624f6391b488ce44ef74483f3145c6b6a",
+      "checkpoints": [
+        {
+          "step": 40,
+          "sha256": "664b790811013efaa47fef23a675661ceffcc96d55e33a2cd53da45feb168e4e",
+          "metrics_prefix_sha256": "fb45fb1cc73b67ec14a0651f674ece674253ebeb422c968a1efb244b2955ca6b"
+        },
+        {
+          "step": 80,
+          "sha256": "45a465b84eea93f9c8bce682184a35687ab4cec958bb5add596109d7ef6bfdd4",
+          "metrics_prefix_sha256": "b35268585db3a6c361cb1aaa7c86283624f6391b488ce44ef74483f3145c6b6a"
+        }
+      ]
+    },
+    {
+      "initialization": 182,
+      "shuffle": 183,
+      "training_manifest_sha256": "b3f60c8e19abe34b1d6038a3de5cbba470af8b6c64a77c84f54701b526a425b2",
+      "training_metadata_sha256": "cb2b1337d953475356be3e5c76679b4f82b45fbe7f69401dc4216131535d2076",
+      "metrics_sha256": "2bfa334a2df7650e14bd8a46195f8dcfcf38224619b5bb636017b778007ccffc",
+      "checkpoints": [
+        {
+          "step": 40,
+          "sha256": "83727c62e3d32315f5ecec654e7c1a2d80cd65663ae69e39dcec7c96d6544357",
+          "metrics_prefix_sha256": "c9a890585e9f0162dfe00e609ee8a721a5403888ff1568e8aaa9745b8145be4a"
+        },
+        {
+          "step": 80,
+          "sha256": "89a9d3fc2dde82fff3433f07c1596a74ee2727b0f845db6f75afb685da94da88",
+          "metrics_prefix_sha256": "2bfa334a2df7650e14bd8a46195f8dcfcf38224619b5bb636017b778007ccffc"
+        }
+      ]
+    },
+    {
+      "initialization": 184,
+      "shuffle": 185,
+      "training_manifest_sha256": "b924cfdcd6fe8b6e76b7337fefd4aad5087ce659ee7cea045c5e9f6558481e6f",
+      "training_metadata_sha256": "bbf056dd95a33c0996d229b49699a00e9ff1bc54e9628e96ad2b3badbcf15cc4",
+      "metrics_sha256": "949736141f58a83e48c65234786b2569f3ab19c10b583d84cb0280babbf47dff",
+      "checkpoints": [
+        {
+          "step": 40,
+          "sha256": "30359a6501c399a77bc94e57481450740ca4c2bb6e6a7ae47401069f6559c1ec",
+          "metrics_prefix_sha256": "055d9f94c153d97a2de8b83a7cd517b8165cf3727a08b045e4452f00c32d37ee"
+        },
+        {
+          "step": 80,
+          "sha256": "66baba5695583e89bf3ebbf8cfd63a08d8c1112156531478326d637117b1909b",
+          "metrics_prefix_sha256": "949736141f58a83e48c65234786b2569f3ab19c10b583d84cb0280babbf47dff"
+        }
+      ]
+    }
+  ],
+  "primary": {
+    "split": "validation",
+    "step": 80,
+    "candidate_rank": 8,
+    "rank": 2,
+    "methods": [
+      "reproducibility",
+      "energy_pooled"
+    ],
+    "projections": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "out_proj",
+      "up_proj",
+      "down_proj"
+    ],
+    "projection_count": 12,
+    "inclusion": "Every q_proj, k_proj, v_proj, out_proj, up_proj and down_proj weight in both blocks. Biases, embeddings, norms and output head are outside the projection set.",
+    "score": "||U.T @ G_C||_F^2 / ||G_C||_F^2. Advantage is reproducibility minus pooled energy, in capture fractions. Reports and plots multiply by 100 for percentage points.",
+    "execution": "Reuse Task 007–010 FP32 CPU evaluation-mode next-token gradient extraction, basis selection and SVD checks. Pooled energy uses leading left singular vectors of column-concatenated A/B gradients. Fit all bases for a checkpoint before extracting any C for that checkpoint. Extract each ordered minibatch once within a seed-step run. The same A/B tensors feed the two methods and each C tensor feeds all methods and selection plans. No gradient evaluation on train or test, optimizer restoration, training or model updates."
+  },
+  "sampling": {
+    "ab_seeds": [
+      200,
+      201,
+      202
+    ],
+    "c_seeds": [
+      210,
+      211,
+      212
+    ],
+    "ab_plan_count": 3,
+    "c_plan_count": 3,
+    "plan_combinations_per_seed": 9,
+    "triplet_count": 12,
+    "batch_size": 2,
+    "distinct_articles_per_index": 18,
+    "overlap_bytes": 32,
+    "max_attempts_per_plan_index": 1024,
+    "procedure": "In matched triplet order draw AB1, AB2, AB3, C1, C2, C3. Each has its own Python Random stream initialized with its fixed seed. Uniformly sample ordered distinct eligible articles from the verified validation pool excluding all documents already accepted at that index. Draw one uniform complete article-local window per sampled article. For AB assign the first two draws to A and the next two to B. Conditional disjointness couples the plan realizations. Each index requires 18 distinct articles.",
+    "screen": "Require unique validation article IDs, full-text hashes and retained-text hashes in the eligible pool. Reject reused window indices (including overlapping source spans, given the fixed window stride), duplicate context hashes, and shared contiguous 32-byte source fragments within a draw or against any previously accepted window in the six new plans. Include the shifted target if it is a byte. Redraw the full plan contribution and record attempted windows and all rejection reasons. Record every occurrence of reused articles across indices and plans. Fail if the design exhausts its attempt budget or cannot preserve disjointness."
+  },
+  "invalid_cases": {
+    "policy": "Retain every scheduled matrix row and the original method and input statuses. Require available, finite, nonzero A, B and C, successful equal-rank selections and two finite C scores. Invalid rows have null advantage and never count as wins. Never resample after measurement. A cell triplet requires all 12 pairs. The balanced cohort for a seed is the intersection of full-matrix valid triplet IDs across all nine cells.",
+    "minimum_complete_triplets": 6,
+    "interpretation": "Flag seeds with fewer than half of 12 complete indices as limited. For an empty cohort leave the seed estimate unavailable. Publish the three-seed estimate only when all three seed estimates exist.",
+    "sensitivity": "Report every pairwise-valid matrix, including partial cell triplets. Average those matrices within each nonempty cell triplet, then average triplets within each cell and cells within each seed. Also report a cell-complete sensitivity using only all-matrix valid triplets within each cell without requiring the same IDs across cells."
+  },
+  "aggregation": {
+    "formula": "d[s,a,c]=mean over balanced triplet indices t of mean over all matrices m of (repro_score[s,a,c,t,m] - pooled_score[s,a,c,t,m]); d[s]=mean over nine d[s,a,c]; overall=mean over the three d[s].",
+    "descriptive": "Report seed sample SD, median and linear empirical 10th/90th percentiles over cell differences, extrema with identities, sign counts at cell and cell-triplet levels, and win fractions over valid and attempted units. Strictly positive is a win and zero is a tie. Also show signs for triplet indices averaged over the nine cells. No inference based on cells, triplets or matrices as independent seed replications.",
+    "sensitivity_axes": "Within each seed and balanced cohort compute pairwise right-minus-left plan contrasts and the range and signs along each row and column. Marginal contrasts are each plan's mean over the other axis minus the seed mean. Describe concentration using the top three positive cells' share of total positive cell advantage and the mean after removing the largest cell."
+  },
+  "secondary": {
+    "checkpoint_rank_pairs": [
+      [
+        80,
+        4
+      ],
+      [
+        40,
+        2
+      ],
+      [
+        40,
+        4
+      ]
+    ],
+    "matrix_groups": [
+      "attention",
+      "mlp",
+      "layer"
+    ],
+    "group_cohort": "Use the corresponding all-projection balanced cohort for family and layer breakdowns.",
+    "controls": [
+      "energy_average",
+      "energy_a"
+    ],
+    "control_policy": "Run controls in the separate secondary phase at ranks 2 and 4 and steps 80 and 40. Compare mean-gradient and A-only capture with reproducibility on their own matched balanced cohorts. Also compare secondary rank-2 step-80 pooled results to the primary run as a reproducibility check.",
+    "alignment": "Mean squared principal cosine (normalized overlap) of the resolved A and B candidate subspaces.",
+    "norm_imbalance": "log2(max(||G_A||_F, ||G_B||_F) / min(||G_A||_F, ||G_B||_F)). Summarize alignment and imbalance per seed-step over unique A/B matrix pairs.",
+    "failures": "Count candidate, principal, and energy cutoff ambiguities by method on unique A/B selections. Also record per-cell availability and role-specific gradient failures over attempted matrix rows."
+  },
+  "runtime": {
+    "torch_threads": 2,
+    "torch_interop_threads": 1,
+    "profile_initialization_seed": 180,
+    "profile_triplets": 2,
+    "max_profile_peak_rss_bytes": 1073741824,
+    "max_projected_measurement_seconds": 600
+  },
+  "artifacts": {
+    "schema_version": 1,
+    "frozen": "analysis_protocol.json and its SHA-256 in frozen_inputs.json, six plan-*.json files, sampling_audit.json, dataset_manifest.json, checkpoint_verification.json and source_revision.json. frozen_inputs.json pins each exact file.",
+    "plan_keys": [
+      "plan",
+      "seed",
+      "split",
+      "corpus_fingerprint",
+      "triplets",
+      "rejected_attempts"
+    ],
+    "matrix_row_keys": [
+      "initialization_seed",
+      "shuffle_seed",
+      "step",
+      "rank",
+      "ab_plan",
+      "c_plan",
+      "triplet",
+      "matrix",
+      "indices",
+      "extraction_errors",
+      "gradients",
+      "selection",
+      "methods",
+      "invalid_reasons",
+      "advantage"
+    ],
+    "derived": "Each phase records runtime.json. Primary and secondary save raw_measurements.{json,csv}, summary.json, triplets.csv, cells.csv, seeds.csv, contrasts.csv and failures.csv. Primary saves five labeled PNG plots. Secondary saves diagnostics and control summaries.",
+    "missing_data": "JSON null and empty CSV fields denote unavailable values. Signed numbers are kept intact. Each derived row identifies its cohort where applicable."
+  }
+}
