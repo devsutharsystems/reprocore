@@ -37,6 +37,7 @@ from .checkpoint import (
     tensor_sha256,
 )
 from .fixed_subspace import (
+    ColumnIsotropicProjectedAdamW,
     FixedSubspaceAdamW,
     adamw_options,
     adamw_tensors,
@@ -358,11 +359,13 @@ def new_arm(
     bases: dict | None,
     settings: TrainingConfig,
     tail_scale: float,
+    *,
+    projected_optimizer: type[FixedSubspaceAdamW] = FixedSubspaceAdamW,
 ) -> Arm:
     model = deepcopy(initial)
     parameters = {name: p for name, p in model.named_parameters() if p.requires_grad}
     optimizer = (
-        FixedSubspaceAdamW(model, bases, settings, tail_scale=tail_scale)
+        projected_optimizer(model, bases, settings, tail_scale=tail_scale)
         if bases is not None
         else AdamW(parameters.values(), **adamw_options(settings))
     )
@@ -470,7 +473,12 @@ def _verify_memory(arm: Arm, memory: dict, rank: int, *, projected: bool) -> Non
             moment_shape[0] = rank
         expected.update(
             exp_avg=(moment_shape, "torch.float32"),
-            exp_avg_sq=(moment_shape, "torch.float32"),
+            exp_avg_sq=(
+                [parameter.size(1)]
+                if selected and isinstance(arm.optimizer, ColumnIsotropicProjectedAdamW)
+                else moment_shape,
+                "torch.float32",
+            ),
         )
         record = memory["parameters"][name]
         wanted_path = "selected" if selected else "common"

@@ -29,7 +29,11 @@ from .checkpoint import (
     same_state,
     save_snapshot,
 )
-from .fixed_subspace import FixedSubspaceAdamW, adamw_options
+from .fixed_subspace import (
+    ColumnIsotropicProjectedAdamW,
+    FixedSubspaceAdamW,
+    adamw_options,
+)
 
 PROJECTED = pilot.METHODS[:2]
 REFERENCE = pilot.METHODS[-1]
@@ -474,11 +478,24 @@ def verify_schedule(result, batches, eval_steps, target_tokens):
 
 
 def _replay(
-    directory, initial, corpus, batches, settings, tail, bases, result, stop, resume_at
+    directory,
+    initial,
+    corpus,
+    batches,
+    settings,
+    tail,
+    bases,
+    result,
+    stop,
+    resume_at,
+    *,
+    projected_optimizer=FixedSubspaceAdamW,
 ):
     started = perf_counter()
     identity = result["identity"]
-    arm = pilot.new_arm(initial, bases, settings, tail)
+    arm = pilot.new_arm(
+        initial, bases, settings, tail, projected_optimizer=projected_optimizer
+    )
     audit_state(arm, bases, settings, tail, 0)
     resume_path = directory / "interruption.pt"
     completed = restore_snapshot(
@@ -552,6 +569,7 @@ def run_arm(
     *,
     profile,
     replay,
+    projected_optimizer=FixedSubspaceAdamW,
 ):
     directory.mkdir(parents=True, exist_ok=False)
     write_report(directory / "attempt.json", identity)
@@ -579,7 +597,9 @@ def run_arm(
                 "incomplete_training_schedule",
                 "frozen continuation schedule has wrong size",
             )
-        arm = pilot.new_arm(initial, bases, settings, tail)
+        arm = pilot.new_arm(
+            initial, bases, settings, tail, projected_optimizer=projected_optimizer
+        )
         result["initial_model_tensor_sha256"] = model_hashes(arm.model)
         if (
             result["initial_model_tensor_sha256"]
@@ -612,6 +632,12 @@ def run_arm(
                 on_training_row=result["training"].append,
             )
             result["validation"].extend(rows)
+            if isinstance(arm.optimizer, ColumnIsotropicProjectedAdamW) and any(
+                not torch.isfinite(p).all() for p in arm.parameters.values()
+            ):
+                raise InvalidRun(
+                    "nonfinite_model_parameter", f"nonfinite weights at step {step}"
+                )
             error_stage = "invalid_optimizer_state"
             audit_state(arm, bases, settings, tail, step)
             if step == 1:
@@ -644,8 +670,17 @@ def run_arm(
         result["final_checkpoint"] = {"file": "final.pt", "sha256": digest}
         del arm
         result["status"] = "valid"
-    except RUN_ERRORS as exc:
-        result.update(status="invalid", failure=failure(exc, error_stage))
+    except RUN_ERRORS + (KeyboardInterrupt,) as exc:
+        result.update(
+            status="invalid",
+            failure=failure(
+                exc,
+                "interrupted" if isinstance(exc, KeyboardInterrupt) else error_stage,
+            ),
+        )
+        if isinstance(exc, KeyboardInterrupt):
+            write_report(directory / "result.json", result)
+            raise
     result["wall_seconds"] = perf_counter() - started
     result["process_peak_rss_bytes"] = peak_rss_bytes()
     if result["status"] == "valid" and replay:
@@ -661,6 +696,7 @@ def run_arm(
                 result,
                 stop,
                 resume_at,
+                projected_optimizer=projected_optimizer,
             )
         except RUN_ERRORS as exc:
             result["replay"] = {

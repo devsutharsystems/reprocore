@@ -330,7 +330,7 @@ def aggregate(protocol, raw):
     }
 
 
-def export(output, protocol, raw):
+def export(output, protocol, raw, *, make_plots=True):
     summary = aggregate(protocol, raw)
     write_report(output / "summary.json", summary)
     arms, training, validation, memory, replay = [], [], [], [], []
@@ -398,7 +398,8 @@ def export(output, protocol, raw):
             and all(r["verified"] for r in replay),
         },
     )
-    plot(output, protocol, raw, summary, arms)
+    if make_plots:
+        plot(output, protocol, raw, summary, arms)
     return summary
 
 

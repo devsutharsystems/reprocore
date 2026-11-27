@@ -1,0 +1,268 @@
+{
+  "schema_version": 1,
+  "study": "Task 015 exploratory column-isotropic projected AdamW orientation control",
+  "informed_by": "Tasks 012\u2013014 motivated this mechanism control. It reuses the same warm starts, two train-only calibration plans, schedule 1 and orientations, so it is an exploratory follow-up.",
+  "git_head": "d114e8521edf091e97ea27e2611761cca5c32e4b",
+  "requested_git_head": "d141e85",
+  "starting_revision_note": "The clean checkout on main was at d114e85 (Task 014), and d141e85 could not be resolved locally. The protocol pins the actual HEAD and hashes the uncommitted Task 015 sources.",
+  "source": {
+    "task008_protocol_sha256": "7ff9f0699845bca8325b45a017ecf3c427945c1d5a0ac4e1961d681e921edc89",
+    "task008_sampling_plan_sha256": "7c9ecc780a304876a0f651c40b3056033d22eaa0de0b50863ae19887f5e24ff3",
+    "task008_dataset_manifest_sha256": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652",
+    "full_corpus_manifest_sha256": "b5ce51c46f835d360cae74d566c185fa440f990d851826c7f14bb641e8c745da",
+    "step": 80
+  },
+  "checkpoints": [
+    {
+      "initialization_seed": 180,
+      "shuffle_seed": 181,
+      "checkpoint_sha256": "45a465b84eea93f9c8bce682184a35687ab4cec958bb5add596109d7ef6bfdd4",
+      "training_manifest_sha256": "8f95054bf1b037a262ae45db6e1f4ddc0f89124f1b5505cef7e99e4df798cd88"
+    },
+    {
+      "initialization_seed": 182,
+      "shuffle_seed": 183,
+      "checkpoint_sha256": "89a9d3fc2dde82fff3433f07c1596a74ee2727b0f845db6f75afb685da94da88",
+      "training_manifest_sha256": "b3f60c8e19abe34b1d6038a3de5cbba470af8b6c64a77c84f54701b526a425b2"
+    },
+    {
+      "initialization_seed": 184,
+      "shuffle_seed": 185,
+      "checkpoint_sha256": "66baba5695583e89bf3ebbf8cfd63a08d8c1112156531478326d637117b1909b",
+      "training_manifest_sha256": "b924cfdcd6fe8b6e76b7337fefd4aad5087ce659ee7cea045c5e9f6558481e6f"
+    }
+  ],
+  "dataset": {
+    "source": "wikitext-2-raw-v1",
+    "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "corpus_fingerprint": "6870c4d5b8519f0d60abae66425ef5108ec6d1b43ce43318c1bd1fa51bba0b82",
+    "train_validation_fingerprint": "446db407a0e1b2d958611845b782750f08a5f4e7453177ec0b28b8856f45e675",
+    "max_documents_per_split": 64,
+    "max_bytes_per_document": 2048,
+    "train_windows": 1984,
+    "validation_windows": 1860,
+    "validation_target_tokens": 119040,
+    "tokenizer": "byte"
+  },
+  "model": {
+    "vocab_size": 257,
+    "context_length": 64,
+    "n_layers": 2,
+    "d_model": 64,
+    "n_heads": 4,
+    "mlp_ratio": 2,
+    "dropout": 0.0,
+    "tie_weights": true
+  },
+  "model_parameter_count": 87616,
+  "selection": {
+    "candidate_rank": 8,
+    "rank": 4,
+    "projection_count": 12,
+    "batch_size": 8,
+    "plans": {
+      "A": 220,
+      "B": 221
+    },
+    "eligible_matrices": {
+      "blocks.0.attn.q_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.attn.k_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.attn.v_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.attn.out_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.mlp.up_proj.weight": [
+        128,
+        64
+      ],
+      "blocks.0.mlp.down_proj.weight": [
+        64,
+        128
+      ],
+      "blocks.1.attn.q_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.attn.k_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.attn.v_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.attn.out_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.mlp.up_proj.weight": [
+        128,
+        64
+      ],
+      "blocks.1.mlp.down_proj.weight": [
+        64,
+        128
+      ]
+    },
+    "procedure": "Load the exact saved Task 013 plans A and B. Both selectors share the same two unclipped FP32 official train gradients at the unmodified warm start. Reuse Task 012 selection, numerical-rank tests, and cutoff-tie rules once per checkpoint and calibration plan."
+  },
+  "continuation": {
+    "context_length": 64,
+    "batch_size": 8,
+    "tail_scale": 1.0,
+    "training": {
+      "max_steps": 40,
+      "eval_interval": 10,
+      "learning_rate": 0.003,
+      "weight_decay": 0.01,
+      "betas": [
+        0.9,
+        0.999
+      ],
+      "epsilon": 1e-08,
+      "grad_clip_norm": 1.0,
+      "device": "cpu"
+    },
+    "schedules": {
+      "1": 230
+    },
+    "procedure": "Load the exact ordered 40 batches from Task 013 schedule_1.json. Verify their identities and that all indices are distinct and exclude both calibration plans.",
+    "evaluation_steps": [
+      0,
+      10,
+      20,
+      30,
+      40
+    ],
+    "validation": "Full token-weighted next-token cross-entropy in nats over the prepared official validation partition in fixed window order."
+  },
+  "orientations": {
+    "seeds": {
+      "canonical": null,
+      "haar_a": 240,
+      "haar_b": 241
+    },
+    "construction": "Derive each local CPU RNG seed from the first 8 bytes of SHA-256 over the UTF-8 compact JSON array [\"reprocore.task014.haar.v1\", orientation_seed, parameter_name], read big endian and mask to 63 bits. Draw a rank-by-rank standard Gaussian CPU FP64 matrix, apply reduced QR, and multiply each Q column by the sign of the corresponding diagonal of R. A zero or nonfinite diagonal fails without a redraw. Use O(r) including both determinant signs. Reuse each Q across both selectors, all models, and both calibration plans. Rotate in FP64 then store the resulting basis in FP32; use the canonical FP32 basis verbatim.",
+    "checks": "Check shape, both basis Gram matrices, U U.T equality, projected coordinates, projected gradient, captured energy, and residuals on both exact train calibration gradients. Use maximum absolute error for Gram/projector entries, L2 (Frobenius) error normalized by full gradient norm for gradients/coordinates/residuals, and absolute captured-energy fraction difference. Rank follows from the checked number of orthonormal columns.",
+    "absolute_tolerance": 2e-06,
+    "relative_tolerance": 1e-06
+  },
+  "historical_task013": {
+    "protocol_sha256": "6331b29dbfb5f0c022556abdedd7cddb3d3ea9f5b97ff19e95666ce8919b2fdd",
+    "plan_sha256": {
+      "calibration_A.json": "7330199e46086ee106793ffb8e67ce7611940184c4a0c3a4dac05f38c95e9c71",
+      "calibration_B.json": "91daddd4de732a2436826651aec19ad7be8b02f303d32e4090eabd2977254b3f",
+      "schedule_1.json": "21dd4578ae178a90e2254b90232ec9ddb86c6e8c81eb3bc0b1f191425a6bb156"
+    },
+    "reported_mean_delta": -0.004681,
+    "reported_seed_sample_sd": 0.005891
+  },
+  "expected_state_bytes": {
+    "reproducibility": 209088,
+    "energy_pooled": 209088
+  },
+  "historical_state_bytes": {
+    "coordinatewise": 219840,
+    "restarted_adamw": 701072
+  },
+  "historical_task014": {
+    "protocol.json": "32235d178edcfb833c7ef3f47084d1aaae8a5b3fdbb5f371f29cf6a83bfd7434",
+    "prepare/manifest.json": "416efaeca8bf30a7e81d4dedc45cc921697b45bec824934f66d5e8c111de194f",
+    "rotations.json": "3348699e974cd6a43970c7032341fb29d453c6c9750b0b1642253f8124fdf9d5",
+    "run/raw_results.json": "39e754fbc0b36ff044fb824e14c8944f75eaee5b607a65305889e067a1e4d649"
+  },
+  "historical_task013_results_sha256": "a55d05cd675f895eb68889e911cead4d36f1251da38d389849ddc4b1d1b57a0e",
+  "optimizer": {
+    "name": "ColumnIsotropicProjectedAdamW",
+    "state_format_version": 2,
+    "dtype": "float32",
+    "compute": "CPU; deterministic PyTorch; highest FP32 matmul precision; AdamW foreach=False.",
+    "projected_update": [
+      "H = U.T @ G",
+      "M = beta1 * M + (1 - beta1) * H",
+      "s = beta2 * s + (1 - beta2) * H.square().mean(dim=0)",
+      "Mhat = M / (1 - beta1**t)",
+      "shat = s / (1 - beta2**t)",
+      "D = U @ (Mhat / (sqrt(shat)[None, :] + eps)) + tail_scale * (G - U @ H)",
+      "W = (1 - lr * weight_decay) * W - lr * D"
+    ],
+    "rank_normalization": "Divide squared projected column norm by r to average squared coordinates. The root of a bias-corrected statistic is an exponentially weighted RMS scale across projected coordinates and gradient history.",
+    "parameter_rules": "Clone step-80 weights. All moments and counters start at zero (common AdamW allocates lazily). Apply global L2 clipping before updating. Keep U fixed. Apply decoupled weight decay once and use ordinary AdamW once on each unique common parameter.",
+    "replay": "Both selection methods at seed 180, plan A, Haar A. Save immediately after update 20; restore in a fresh arm and reconstruct updates 21\u201340. Require exact tensors and numerical rows apart from timing."
+  },
+  "numerical_tolerances": {
+    "synthetic": {
+      "direction_max_abs": 5e-06,
+      "direction_relative_l2": 2e-06,
+      "first_moment_max_abs": 2e-06,
+      "second_moment_max_abs": 2e-07,
+      "weight_max_abs": 2e-06,
+      "column_norm_max_abs": 2e-06,
+      "residual_max_abs": 2e-06,
+      "projector_max_abs": 2e-06
+    },
+    "full_model": {
+      "validation_loss_abs_shift": 1e-05,
+      "matched_delta_abs_change": 2e-05,
+      "parameter_max_abs": 0.0001,
+      "parameter_relative_l2": 1e-05
+    },
+    "rationale": "Basis gates follow Task 014. Synthetic limits allow a few FP32 ulps at unit scale. Endpoints allow accumulated FP32 rounding over 40 updates. The Delta limit is twice the per-arm loss limit by the triangle inequality. Relative L2 uses the canonical tensor norm as denominator (absolute L2 if it is zero). Apply parameter gates to the global vector of unique named parameters."
+  },
+  "synthetic": {
+    "steps": 6,
+    "fixtures": "Deterministic analytic matrices and gradients, including an identically zero column. Use identity, signed permutation and Haar rotations (Task 014 seeds 240 and 241) at rank 4 plus a rank-one reflection. Record each full-space direction before decay and compare moments and weights. Positive control: coordinatewise Adam differs under a general rotation.",
+    "memory": "Measure initialized projected state for both variants on the same fixtures, including ordinary AdamW after its first update. Require the observed storage difference to be 4*(r-1)*n."
+  },
+  "primary": {
+    "endpoint": 40,
+    "engineering": "Compare Haar A and Haar B independently with the same selection arm's canonical final validation loss and model tensors. Report signed and absolute shifts, mean and maximum absolute shifts, numerical gates, and per-parameter errors.",
+    "delta": "validation_loss(reproducibility) - validation_loss(energy_pooled)",
+    "aggregation": "Average both canonical calibration-plan Deltas within each of three model seeds; average the three seed means equally and report sample SD across them. Require complete cells for each aggregate; retain all individual outcomes. Report orientation-specific Deltas only as repeated-measure diagnostics."
+  },
+  "secondary": [
+    "Matched Task 014 shifts and Deltas for every seed, plan and orientation.",
+    "Full step-0 through step-40 trajectories and numerical errors for synthetic fixtures and LM endpoints.",
+    "Stored optimizer schemas, matched Task 013 full AdamW loss and state reference, runtime, and peak process RSS."
+  ],
+  "invalid_policy": {
+    "preflight": "Missing or unverifiable historical inputs, checkpoint, calibration, canonical basis, rotation, corpus or source block training. Save the exact failure. Do not redraw.",
+    "profile": "Require all fixed synthetic gates and the memory and coordinatewise controls before training.",
+    "arms": "Preserve attempts, partial trajectories, and reasons. Reject nonfinite gradients, moments, model parameters or losses, missing steps, unexpected state or memory, or failed restore/replay. Continue other independent arms when possible.",
+    "numerical": "Retain completed training outcomes on threshold failure; report the exact errors, failed checks and diagnosis. Thresholds remain fixed.",
+    "interruption": "Preserve completed and interrupted arm records and flag remaining cells unavailable. A nonfinite or unpaired endpoint contributes no Delta."
+  },
+  "memory": {
+    "persistent": "Actual owned tensor storages after initialization, first and final updates. Count projected first and second moments and int64 counters, frozen bases, and ordinary AdamW first and second moments and FP32 counters separately. Model bytes count unique model parameters separately.",
+    "excluded": "Model weights, gradients, activations, transient updates, saved snapshots, calibration buffers, and Python overhead are outside optimizer-state bytes. Process peak RSS includes process allocations and is a cumulative high-water mark.",
+    "comparison": "Both new methods must match at initialization, after the first update and at the endpoint. Compare old and full AdamW allocations as historical storage references with distinct budgets. Capture actual tensor shapes, dtypes and storage bytes; selected second moments use (n,), selected first moments use (r,n)."
+  },
+  "runtime": {
+    "threads": 2,
+    "interop_threads": 1,
+    "python_major_minor": [
+      3,
+      12
+    ],
+    "torch_version": "2.15.0",
+    "cpu_rng_seed": 0,
+    "replay_interruption_step": 20,
+    "replay_block": {
+      "initialization_seed": 180,
+      "plan": "A",
+      "orientation": "haar_a"
+    },
+    "max_process_peak_rss_bytes": 2147483648,
+    "execution": "Freeze all plan, rotation and checkpoint inputs; run synthetic profile; re-extract six historical calibrations and verify their Task 014 basis bundles and gradient/selection provenance before continuing. Train 36 arms sequentially; run historical references zero times."
+  }
+}

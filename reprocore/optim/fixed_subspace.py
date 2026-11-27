@@ -44,6 +44,16 @@ class FixedSubspaceAdamW:
     decay for that parameter. A present zero gradient advances the Adam step.
     """
 
+    _format_version = 1
+
+    @staticmethod
+    def _second_moment_shape(rank: int, columns: int) -> tuple[int, ...]:
+        return rank, columns
+
+    @staticmethod
+    def _update_second(second: Tensor, projected: Tensor, beta: float) -> None:
+        second.mul_(beta).addcmul_(projected, projected, value=1 - beta)
+
     @torch.no_grad()
     def __init__(
         self,
@@ -90,7 +100,7 @@ class FixedSubspaceAdamW:
             self._state[name] = {
                 "basis": basis.detach().clone(memory_format=torch.contiguous_format),
                 "exp_avg": weight.new_zeros(shape),
-                "exp_avg_sq": weight.new_zeros(shape),
+                "exp_avg_sq": weight.new_zeros(self._second_moment_shape(*shape)),
                 "step": torch.zeros((), dtype=torch.int64, device=weight.device),
             }
         self._adamw = (
@@ -129,30 +139,31 @@ class FixedSubspaceAdamW:
                 gradient = weight.grad
                 if gradient is None:
                     continue
-                state = self._state[name]
-                basis, first, second = (
-                    state["basis"],
-                    state["exp_avg"],
-                    state["exp_avg_sq"],
+                direction = self._direction(
+                    gradient, self._state[name], beta1, beta2, eps
                 )
-                projected = basis.T @ gradient
-                first.lerp_(projected, 1 - beta1)
-                second.mul_(beta2).addcmul_(projected, projected, value=1 - beta2)
-                state["step"].add_(1)
-                step = state["step"].item()
-                denominator = second.sqrt().div_(math.sqrt(1 - beta2**step)).add_(eps)
-                direction = basis @ (first.div(1 - beta1**step) / denominator)
-                if self._tail_scale:
-                    tail = torch.addmm(gradient, basis, projected, alpha=-1)
-                    direction.add_(tail, alpha=self._tail_scale)
                 weight.mul_(decay).add_(direction, alpha=-lr)
             if self._adamw is not None:
                 self._adamw.step()
 
+    def _direction(self, gradient, state, beta1, beta2, eps):
+        basis, first, second = state["basis"], state["exp_avg"], state["exp_avg_sq"]
+        projected = basis.T @ gradient
+        first.lerp_(projected, 1 - beta1)
+        self._update_second(second, projected, beta2)
+        state["step"].add_(1)
+        step = state["step"].item()
+        denominator = second.sqrt().div_(math.sqrt(1 - beta2**step)).add_(eps)
+        direction = basis @ (first.div(1 - beta1**step) / denominator)
+        if self._tail_scale:
+            tail = torch.addmm(gradient, basis, projected, alpha=-1)
+            direction.add_(tail, alpha=self._tail_scale)
+        return direction
+
     def state_dict(self) -> dict:
         """Return live optimizer tensors, following PyTorch state_dict semantics."""
         return {
-            "format_version": 1,
+            "format_version": self._format_version,
             "selected": {name: state.copy() for name, state in self._state.items()},
             "selected_names": tuple(self._selected),
             "common_names": tuple(self._common),
@@ -197,6 +208,20 @@ class FixedSubspaceAdamW:
             self._state,
             adamw_tensors(self._adamw, self._common) if self._adamw is not None else {},
         )
+
+
+class ColumnIsotropicProjectedAdamW(FixedSubspaceAdamW):
+    """FP32 fixed-subspace AdamW with one mean squared coordinate per column."""
+
+    _format_version = 2
+
+    @staticmethod
+    def _second_moment_shape(rank: int, columns: int) -> tuple[int, ...]:
+        return (columns,)
+
+    @staticmethod
+    def _update_second(second: Tensor, projected: Tensor, beta: float) -> None:
+        second.mul_(beta).add_(projected.square().mean(dim=0), alpha=1 - beta)
 
 
 def _check_tensor(value: Tensor, expected: Tensor, label: str) -> None:
