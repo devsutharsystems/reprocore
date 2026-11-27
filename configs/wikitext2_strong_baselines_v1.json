@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "study": "ReproCore Task 018",
+  "git_head": "6721a63",
+  "scope": "Exploratory follow-up on the three reused Task 016 initializations and two training calibration plans. The official test shard remains unopened. No inferential tests.",
+  "archive_sha256": {
+    "pre_training_protocol.json": "98314f7ed834225eec2abbece08b2439a2e7705b4013b7509350e5ff555012c5",
+    "input_lock.json": "5d9b7f1c55e1020c731970ff7c014008fc0e8d1e90d00c1e7e8f52db05653839",
+    "tokenizer_provenance.json": "da9d8106535ea4364659c689f63cd70c8f6d0a0ce6d2dc05e0e513a0614c89c1",
+    "warm_start_recipe.json": "5c4c1a2b9532d863f97a2ac26fd356b3f145b56a3852780995ed9836100bfa9f",
+    "calibration_A.json": "492fc91d2b4cd1084df5359642abb54378bf5ed5046f834849bf6d22ca099dc6",
+    "calibration_B.json": "91a1e9a53b5c2702aed0dd2f1b218e7cc3c701cc4cddc55565e579888deb1fe9",
+    "dataset_manifest.json": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652"
+  },
+  "checkpoints": [
+    {"initialization_seed": 186, "shuffle_seed": 187, "sha256": "54b3e873d842d30d41b94fbd6a3d210787836cde221977ac9ac7e9a954bed596"},
+    {"initialization_seed": 188, "shuffle_seed": 189, "sha256": "23a3ea3fe68309c2c147bd40d8b185256b56a7e3fe4d8971a0c658a5449591dd"},
+    {"initialization_seed": 190, "shuffle_seed": 191, "sha256": "07c9f54c05de0a3193cb38475b6616fadf79b9b959f21a3a86cf6430ca73091e"}
+  ],
+  "selection": {
+    "plans": {"A": 222, "B": 223},
+    "candidate_rank": 8,
+    "rank": 4,
+    "projection_count": 12,
+    "batch_size": 8,
+    "adaptive_selectors": ["reproducibility", "energy_pooled", "random_R1", "random_R2"],
+    "random_seeds": {"random_R1": 250, "random_R2": 251},
+    "random_algorithm": "SHA-256 of UTF-8 task018/random/v1|basis seed|initialization seed|parameter name; first 8 bytes interpreted as an unsigned big-endian RNG seed. Draw standard Gaussian CPU float64 with a fresh torch.Generator. Reduced QR, positive diagonal of R, cast to contiguous FP32. Hash native contiguous tensor bytes. Require max abs(U.T @ U - I) <= 1e-5."
+  },
+  "continuation": {
+    "schedule_seed": 234,
+    "batch_size": 8,
+    "context_length": 64,
+    "tail_scale": 1.0,
+    "first_order_lrs": [0.003, 0.010, 0.030],
+    "first_order_decay": "Apply one decoupled decay with the common learning rate 0.003 to selected weights, then subtract lr_selected times the globally clipped full gradient.",
+    "training": {
+      "max_steps": 80,
+      "eval_interval": 20,
+      "learning_rate": 0.003,
+      "weight_decay": 0.01,
+      "betas": [0.9, 0.999],
+      "epsilon": 1e-8,
+      "grad_clip_norm": 1.0,
+      "device": "cpu"
+    },
+    "evaluation_steps": [0, 20, 40, 60, 80],
+    "validation": "Complete token-weighted cross-entropy in fixed validation order, batch size 8.",
+    "execution": "FP32 CPU, zero dropout, deterministic algorithms, fixed bases and fresh optimizer moments. Use unchanged column-isotropic projected AdamW, residual-only with the identical basis, a hybrid full-gradient selected update with AdamW on nonselected parameters, or restarted historical full AdamW. AdamW uses foreach=False. Run all arms sequentially in design order and reuse random, first-order and AdamW runs across plans."
+  },
+  "endpoints": {"primary": 80, "secondary": 40},
+  "aggregation": "Subtract reference from reproduction or tail from adaptive; negative favors the first arm. For the repeated random average use both references within each block. Equal plans within seed, then equal weights across three independent model initializations. Random and noncalibrated runs shared across plans never count as additional independent runs. Sample SD across the three seed means. Report every pair and sign, including ties and invalid cells, and extremes. A single incomplete required pair leaves the corresponding full-cohort estimate unavailable.",
+  "margin": 0.002,
+  "margin_rationale": "Provisional practical research heuristic in nats/token, chosen to require a materially larger advantage than Task 016's mean 0.000732026. It is not an established scientific or significance threshold.",
+  "criteria": [
+    "Equal-seed step-80 reproducibility minus pooled <= -0.002.",
+    "Equal-seed step-80 reproducibility minus the repeated average of R1 and R2 <= -0.002.",
+    "At least two of three independent seed means favor reproducibility against pooled and at least two favor reproducibility against the repeated random average.",
+    "Equal-seed step-80 reproducibility adaptive minus its paired tail-only <= -0.002.",
+    "Equal-seed step-80 reproducibility adaptive is within +0.002 of every fixed first-order rate. Require all grid comparisons; preserve their diagnostic status.",
+    "Verify the state budgets and replay, and require the conservatively attributed joint calibration cost over one standalone arm to break even within 80 updates against the equal-state repeated random reference. Report compute-only break-even against full AdamW and pooled separately. Only masked or missing evidence is inconclusive."
+  ],
+  "memory": {
+    "definition": "Unique persistent optimizer tensor storage by path, dtype and purpose, including selected moments, counters and fixed bases and separate ordinary AdamW moments and counters. At construction, after first real step (lazy AdamW initialization), and endpoint. Excludes model parameters, gradients, temporaries, allocator and Python overhead. RSS is cumulative sequential process high-water, not method-specific.",
+    "model_bytes": 350464,
+    "adaptive_bytes": 209088,
+    "tail_only_bytes": 191072,
+    "first_order_bytes": 176736,
+    "adamw_bytes": 701072
+  },
+  "diagnostics": "Report preclip global gradient L2 and postclip global and eligible gradient L2. Sum squares over eligible matrices for projected and residual gradient norms and LR-scaled projected and tail update norms before decay. Projected fraction is projected update norm divided by the Euclidean norm of the two component norms. Net parameter delta L2 includes weight decay and FP32 rounding. Compute timings are disjoint; compute-only break-even excludes validation, diagnostic instrumentation, startup and snapshots.",
+  "invalid_policy": "Missing checkpoint, corpus mismatch, calibration plan mismatch or failed global preflight stops all runs. Preserve explicit blocked outcomes. Phase timing/RSS/disk limits block remaining arms. Rank, cutoff or nonfinite calibration faults block affected selector pair; orthogonality failure blocks only dependent arms. No substitutions or retries on outcomes. Missing or duplicate parameter, nonfinite loss/gradient/update, state mismatch, incomplete schedule and failed replay invalidate the individual trajectory. Preserve partial metrics. Define numerical divergence as nonfinite loss, gradient, update or state; no post hoc finite-loss exclusions.",
+  "runtime": {
+    "python_major_minor": [3, 12],
+    "torch_version": "2.15.0",
+    "threads": 2,
+    "interop_threads": 1,
+    "cpu_rng_seed": 0,
+    "max_wall_seconds": 1200,
+    "max_rss_bytes": 1073741824,
+    "max_artifact_bytes": 134217728,
+    "profile_training_steps_per_variant": 5,
+    "profile_validation_batches": 8,
+    "profile_safety_multiplier": 2.5,
+    "profile_fixed_overhead_allowance_seconds": 60
+  },
+  "replay": {
+    "initialization_seed": 186,
+    "plan": "A",
+    "schedule_seed": 234,
+    "interruption_step": 40,
+    "variants": ["A-reproducibility-adaptive", "A-energy_pooled-adaptive", "random_R1-adaptive", "A-reproducibility-tail_only", "first_order-0.003", "adamw"]
+  }
+}

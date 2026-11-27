@@ -47,7 +47,13 @@ def save_snapshot(path: Path, arm, identity: dict, completed_step: int) -> str:
 
 
 def restore_snapshot(
-    path: Path, arm, identity: dict, expected_sha256: str, *, max_steps: int
+    path: Path,
+    arm,
+    identity: dict,
+    expected_sha256: str,
+    *,
+    max_steps: int,
+    restore_optimizer=None,
 ) -> int:
     """Restore into a fresh arm with the same frozen settings and named partition."""
     if sha256_file(path) != expected_sha256:
@@ -82,7 +88,17 @@ def restore_snapshot(
         ):
             raise ValueError(f"inconsistent tied model parameter {name}")
 
-    optimizer = saved["optimizer"]
+    if restore_optimizer is None:
+        _restore_optimizer(arm, saved["optimizer"], step)
+    else:
+        restore_optimizer(saved["optimizer"], step)
+    arm.model.load_state_dict(saved["model"], strict=True)
+    arm.optimizer.zero_grad(set_to_none=True)
+    restore_rng(saved["rng"], CPU)
+    return step
+
+
+def _restore_optimizer(arm, optimizer, step):
     if isinstance(arm.optimizer, FixedSubspaceAdamW):
         groups = (optimizer["selected"], (optimizer["common"] or {}).get("state", {}))
     elif isinstance(arm.optimizer, AdamW):
@@ -96,10 +112,6 @@ def restore_snapshot(
         arm.optimizer.load_state_dict(optimizer)
     else:
         restore_adamw(arm.optimizer, arm.parameters, optimizer)
-    arm.model.load_state_dict(saved["model"], strict=True)
-    arm.optimizer.zero_grad(set_to_none=True)
-    restore_rng(saved["rng"], CPU)
-    return step
 
 
 def same_state(a, b) -> bool:
