@@ -7,18 +7,21 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from statistics import median, quantiles
+from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import torch
 
 from reprocore.data.wikitext import sha256_file
+from reprocore.optim.checkpoint import tensor_sha256
 from reprocore.optim.dynamic_checkpoint import (
     _atomic_publish,
+    _json_bytes,
     _publish_manifest,
+    record_sha256,
 )
+from reprocore.optim.dynamic_runner import FrozenBatches
 from reprocore.optim.dynamic_study import (
-    PREFLIGHT_SCHEMA,
     RUN_SCHEMA,
     WARM_SCHEMA,
     ResourceBudget,
@@ -27,25 +30,24 @@ from reprocore.optim.dynamic_study import (
     _bases_record,
     checkpoint_exact,
     dynamic_spec,
-    estimate_cohort,
-    model_digest,
     replay_dynamic,
     restore_warm,
     run_arm,
     run_warm_start,
     selector_for,
     shared_initial,
-    synthetic_validation_timing,
     tree_bytes,
     validation_evaluator,
-    warm_arm,
     warm_identity,
     worker_failure,
 )
 from reprocore.optim.dynamic_study_inputs import (
     REFERENCE_V2,
+    REFERENCE_V4,
     REFRESH_MODES,
     ROOT,
+    V4_SCHEMA,
+    StudyInputs,
     build_freeze,
     build_scientific_inputs,
     checkout_head,
@@ -56,11 +58,20 @@ from reprocore.optim.dynamic_study_inputs import (
     load_corpus,
     model_factory,
     model_layout,
-    random_streams,
     read_freeze,
     run_matrix,
     seal_freeze,
     validate_freeze,
+)
+from reprocore.optim.dynamic_study_preflight import (
+    DIAGNOSTIC_SECONDS,
+    DIAGNOSTIC_WORKER_SECONDS,
+    ESTIMATOR,
+    PREFLIGHT_SCHEMA,
+    SAMPLES,
+    estimate_cohort,
+    historical_measurements,
+    workload,
 )
 from reprocore.optim.dynamic_study_report import (
     audit_results,
@@ -68,7 +79,9 @@ from reprocore.optim.dynamic_study_report import (
     report_results,
 )
 
-DEFAULT = ROOT / "results/task025_dynamic_study/v4"
+DEFAULT = ROOT / "results/task025_dynamic_study/v5"
+DIAGNOSTICS = DEFAULT.with_name("v5-diagnostics")
+BENCHMARK_RECEIPT = "reprocore.task025.complete_role_measurement.v1"
 APPROVAL_SCHEMA = "reprocore.task025.stage_b_approval.v1"
 
 
@@ -103,9 +116,21 @@ def arguments():
         help="check the seal against data, protocol, code and runtime",
     )
     preflight = sub.add_parser(
-        "preflight", help="run the bounded throwaway pilot in new output"
+        "preflight",
+        help="measure complete synthetic workload blocks against the v5 seal",
     )
     preflight.add_argument("--output", type=Path, default=DEFAULT / "preflight")
+    diagnostic = sub.add_parser(
+        "diagnose-preflight",
+        help="measure synthetic blocks only on the pinned archived v4 metadata",
+    )
+    diagnostic.add_argument("--output", type=Path, required=True)
+    benchmark = sub.add_parser("_benchmark-worker", help=argparse.SUPPRESS)
+    benchmark.add_argument("--root", type=Path, required=True)
+    benchmark.add_argument("--deadline", type=float, required=True)
+    benchmark.add_argument("--role", required=True)
+    benchmark.add_argument("--sample", choices=SAMPLES, required=True)
+    benchmark.add_argument("--diagnostic-only", action="store_true")
     for cmd in ("prepare-warm-starts", "run-cohort"):
         entry = sub.add_parser(
             cmd,
@@ -126,7 +151,7 @@ def arguments():
         entry.add_argument("--output", type=Path)
     worker = sub.add_parser("_worker", help=argparse.SUPPRESS)
     worker.add_argument(
-        "operation", choices=("pilot", "warm", "warm-replay", "share", "arm", "replay")
+        "operation", choices=("warm", "warm-replay", "share", "arm", "replay")
     )
     worker.add_argument("--root", type=Path, required=True)
     worker.add_argument("--deadline", type=float, required=True)
@@ -150,6 +175,9 @@ def gate(args, digest):
     if (
         preflight.get("schema") != PREFLIGHT_SCHEMA
         or preflight.get("status") != "READY"
+        or preflight.get("estimator") != ESTIMATOR
+        or preflight.get("diagnostic_only") is not False
+        or preflight.get("holdout_verified") is not True
         or preflight.get("freeze_sha256") != digest
     ):
         raise ValueError(
@@ -289,10 +317,12 @@ def _shared_path(root, seed):
     return _seed_dir(root, "shared", seed)
 
 
-def _save_shared(folder, bundle, inputs, model, warm_sha, budget):
+def _save_shared(folder, bundle, inputs, model, warm_sha, budget, *, timing_rows=None):
     folder.mkdir()
     budget.check(publication_bytes=2 * 1024 * 1024)
+    start = perf_counter()
     bases, record = shared_initial(bundle, inputs.continuation, model)
+    calibrated = perf_counter()
     digest = _atomic_publish(
         folder / "bases.pt", lambda stream: torch.save(bases, stream)
     )
@@ -307,6 +337,16 @@ def _save_shared(folder, bundle, inputs, model, warm_sha, budget):
     )
     budget.check()
     budget.check_artifacts()
+    if timing_rows is not None:
+        finished = perf_counter()
+        timing_rows.append(
+            {
+                "step": 0,
+                "wall": finished - start,
+                "calibration": calibrated - start,
+                "checkpoint": finished - calibrated,
+            }
+        )
 
 
 def budget_peak():
@@ -332,45 +372,33 @@ def _worker(args, config):
     budget.check()
     bundle, digest, inputs = verified(args, config)
     budget.check()
-    if operation == "pilot":
-        if seed != config["pilot_seed"]:
-            raise ValueError("pilot only accepts the throwaway seed")
-        with worker_failure(root, f"pilot-{args.arm}-failure.json"):
-            model = warm_arm(config, seed).model
-            warm_sha = model_digest(_model_payload_for(model))
-            if args.arm == "shared":
-                _save_shared(
-                    _shared_path(root, seed), bundle, inputs, model, warm_sha, budget
-                )
-                return 0
-            if args.arm == "validation":
-                result = synthetic_validation_timing(
-                    config, config["preflight"]["synthetic_validation_batches"], budget
-                )
-                _publish_manifest(root / "synthetic-validation-timing.json", result)
-                return 0
-            arm = next(a for a in config["arms"] if a["id"] == args.arm)
-            plan = {
-                "id": f"pilot-seed-{seed}-{args.arm}",
-                "seed": seed,
-                "arm": arm,
-                "random_streams": random_streams(config, arm, seed, bundle["layout"]),
-            }
-            result = run_arm(
-                bundle,
-                digest,
-                plan,
-                inputs,
-                root / "pilot" / args.arm,
-                budget,
-                lambda: (model, *_pilot_source(root, seed, warm_sha, arm)),
-                pilot=True,
-            )
-            return _exit_status(result["status"])
-
     if seed not in config["initialization_seeds"]:
         raise ValueError("worker seed outside the scientific cohort")
     approval = gate(args, digest)
+    lock = (
+        None
+        if operation in {"warm", "warm-replay"}
+        else _warm_lock(root, bundle, digest, approval)
+    )
+    return _execute_role(
+        bundle, digest, inputs, root, budget, operation, seed, args.arm, lock
+    )
+
+
+def _execute_role(
+    bundle,
+    digest,
+    inputs,
+    root,
+    budget,
+    operation,
+    seed,
+    arm,
+    lock,
+    *,
+    timing_rows=None,
+):
+    config = bundle["config"]
     if operation in {"warm", "warm-replay"}:
         folder = _seed_dir(root, operation, seed)
         with worker_failure(folder, "worker-failure.json"):
@@ -384,19 +412,21 @@ def _worker(args, config):
                 replay_from=_seed_dir(root, "warm", seed)
                 if operation == "warm-replay"
                 else None,
+                timing_rows=timing_rows,
             )
         return 0
-    lock = _warm_lock(root, bundle, digest, approval)
     if operation == "share":
         folder = _shared_path(root, seed)
         with worker_failure(folder, "worker-failure.json"):
             model, warm_sha = _warm_model(root, bundle, digest, inputs, seed, lock)
-            _save_shared(folder, bundle, inputs, model, warm_sha, budget)
+            _save_shared(
+                folder, bundle, inputs, model, warm_sha, budget, timing_rows=timing_rows
+            )
         return 0
     plan = next(
         row
         for row in bundle["run_matrix"]
-        if row["seed"] == seed and row["arm"]["id"] == args.arm
+        if row["seed"] == seed and row["arm"]["id"] == arm
     )
     folder = root / "runs" / plan["id"]
     if operation == "arm":
@@ -411,6 +441,8 @@ def _worker(args, config):
             return model, bases, warm_sha, shared
 
         result = run_arm(bundle, digest, plan, inputs, folder, budget, source)
+        if timing_rows is not None:
+            timing_rows.extend(result["timing_rows"])
         return _exit_status(result["status"])
     if seed != config["replay"]["seed"] or plan["arm"]["mode"] not in REFRESH_MODES:
         raise ValueError(
@@ -447,6 +479,7 @@ def _worker(args, config):
             validation_evaluator(inputs, budget.check),
             replay_dir,
             budget.check,
+            timing_rows=timing_rows,
         )
         exact = checkpoint_exact(actual, endpoint, spec, factory)
         _publish_manifest(
@@ -469,186 +502,475 @@ def _worker(args, config):
         return 0 if exact else 2
 
 
-def _model_payload_for(model):
-    from reprocore.optim.dynamic_checkpoint import _model_payload
-
-    return _model_payload(model)
-
-
-def _pilot_source(root, seed, warm_sha, arm):
-    bases, elapsed = (
-        _load_shared(_shared_path(root, seed), warm_sha)
-        if arm["shared_basis"]
-        else ({}, 0.0)
-    )
-    return bases, warm_sha, elapsed
-
-
 def _exit_status(status):
     return {"COMPLETE": 0, "RESOURCE_STOPPED": 3}.get(status, 2)
 
 
-def _preflight(args, bundle, digest, parent_verification_seconds):
-    root = args.output
-    root.parent.mkdir(parents=True, exist_ok=True)
-    root.mkdir()
-    (root / "pilot").mkdir()
-    (root / "shared").mkdir()
+def _benchmark_source(archive):
+    files = set(archive["source"]["files"])
+    files.update(
+        path.relative_to(ROOT).as_posix() for path in (ROOT / "reprocore").rglob("*.py")
+    )
+    hashes = {name: sha256_file(ROOT / name) for name in sorted(files)}
+    return {
+        "git_head": checkout_head(),
+        "sha256": record_sha256(hashes),
+        "files": hashes,
+    }
+
+
+def _synthetic_inputs(bundle, sample):
     config = bundle["config"]
     seed = config["pilot_seed"]
-    started = perf_counter()
-    deadline = started + config["limits"]["wall_seconds"]
-    names = ["shared", "validation", *(arm["id"] for arm in config["arms"])]
-    jobs = []
-    for name in names:
-        job = _invoke(args, "pilot", root, deadline, seed, name)
-        jobs.append(job)
-        if job["exit_code"]:
-            break
-    record = {
-        "schema": PREFLIGHT_SCHEMA,
-        "freeze_sha256": digest,
-        "label": "NON-SCIENTIFIC PREFLIGHT",
-        "pilot_seed": seed,
-        "workers": jobs,
-        "elapsed_seconds": perf_counter() - started,
-    }
-    if jobs[-1]["exit_code"]:
-        failed = root / "pilot" / jobs[-1]["arm"] / "result.json"
-        recorded_reason = read_json(failed).get("reason") if failed.is_file() else None
-        result = {
-            **record,
-            "status": "BLOCKED",
-            "reason": recorded_reason
-            or jobs[-1]["reason"]
-            or f"failed pilot path {jobs[-1]['arm']}",
-        }
-    else:
-        runs = {
-            arm["id"]: read_json(root / "pilot" / arm["id"] / "result.json")
-            for arm in config["arms"]
-        }
-        validation = read_json(root / "synthetic-validation-timing.json")
-        shared = read_json(_shared_path(root, seed) / "shared.json")
-        n = len(config["initialization_seeds"])
-        refreshing = {a["id"] for a in config["arms"] if a["mode"] in REFRESH_MODES}
-        checkpoint_paths = {
-            name: root
-            / "pilot"
-            / name
-            / next(iter(row["checkpoints"].values()))["file"]
-            for name, row in runs.items()
-        }
-        checkpoint_sizes = {
-            name: path.stat().st_size for name, path in checkpoint_paths.items()
-        }
-        counts = {name: n + (n + 1 if name in refreshing else 0) for name in runs}
-        counts["restarted_adamw"] += (
-            3 * n
-        )  # warm midpoint, warm endpoint, replay endpoint
-        checkpoints = sum(counts.values())
-        snapshot_bytes = sum(
-            counts[name] * size for name, size in checkpoint_sizes.items()
+    if seed in config["initialization_seeds"]:
+        raise ValueError("synthetic seed overlaps the scientific cohort")
+    generator = torch.Generator(device="cpu").manual_seed(seed + SAMPLES.index(sample))
+    width = config["model"]["context_length"]
+    size = config["batch_size"]
+    horizon = config["training"]["max_steps"]
+
+    def batch(count):
+        tokens = torch.randint(
+            config["model"]["vocab_size"], (count, width + 1), generator=generator
         )
-        # The longest scientific history has 16 times as many updates and 3 times
-        # as many refreshes as a pilot. Reserve a second copy of the expanded logs
-        # for the audit, plus headroom for checkpoint history and write metadata.
-        horizon_multiple = (
-            config["training"]["max_steps"] // config["preflight"]["updates"]
-        )
-        expanded_logs = (
-            2
-            * n
-            * horizon_multiple
-            * sum(
-                (root / "pilot" / name / "result.json").stat().st_size for name in runs
-            )
-        )
-        projected_artifacts = snapshot_bytes + snapshot_bytes // 4 + expanded_logs
-        audit_started = perf_counter()
-        for path in checkpoint_paths.values():
-            sha256_file(path)
-        json.dumps(runs, allow_nan=False)
-        evidence = audit_results(bundle, digest, root / "unused-scientific-results")
-        report_results(bundle, evidence)
-        report_seconds = (perf_counter() - audit_started) * max(
-            horizon_multiple, checkpoints / len(runs)
-        )
-        refresh_count = len(refreshing)
-        setup_by_arm = {
-            job["arm"]: max(
-                0.0,
-                job["elapsed_seconds"] - runs[job["arm"]]["timing"]["elapsed_seconds"],
-            )
-            for job in jobs
-            if job["arm"] in runs
-        }
-        setup_values = list(setup_by_arm.values())
-        process_setup = max(setup_values)
-        first_quartile, _, third_quartile = quantiles(
-            setup_values, n=4, method="inclusive"
-        )
-        scientific_workers = 3 * n + n * len(runs) + refresh_count
-        result = {
-            **record,
-            **estimate_cohort(
-                bundle,
-                runs,
-                validation,
-                shared,
-                disk_free=shutil.disk_usage(root).free,
-                artifact_bytes=projected_artifacts,
-                reporting_seconds=report_seconds,
-            ),
-            "checkpoint_sizes_bytes": checkpoint_sizes,
-            "checkpoint_count": checkpoints,
-            "checkpoint_count_by_arm": counts,
-            "checkpoint_core_bytes": snapshot_bytes,
-            "expanded_artifact_log_allowance_bytes": expanded_logs,
-            "worker_process_setup_high_seconds": process_setup,
-            "worker_process_setup_seconds_by_arm": setup_by_arm,
-            "worker_process_setup_distribution_seconds": {
-                "min": min(setup_values),
-                "p25": first_quartile,
-                "median": median(setup_values),
-                "p75": third_quartile,
-                "max": process_setup,
+        return tokens[:, :-1].contiguous(), tokens[:, 1:].contiguous()
+
+    sequences, remainder = divmod(config["validation_tokens"], width)
+    full, tail = divmod(sequences, size)
+    validation = [batch(size) for _ in range(full)]
+    if tail:
+        validation.append(batch(tail))
+    if remainder or len(validation) != bundle["validation_batches"]:
+        raise ValueError("synthetic validation dimensions differ from the freeze")
+    warm = tuple(batch(size) for _ in range(horizon))
+    inputs = StudyInputs(
+        FrozenBatches(
+            [batch(size) for _ in range(horizon)],
+            {
+                step: tuple(batch(size) for _ in range(3))
+                for step in config["calibration_steps"]
             },
-            "estimated_artifact_headroom_bytes": config["limits"]["artifact_bytes"]
-            - projected_artifacts,
-            "scientific_worker_count": scientific_workers,
-            "shared_startup_peak_rss_bytes": shared["peak_rss_bytes"],
-            "preflight_artifact_bytes": tree_bytes(root),
+            validation,
+        ),
+        warm,
+        record_sha256([tensor_sha256(y) for _, y in validation]),
+        config["validation_tokens"],
+    )
+    # Full workload in a disposable namespace, with the original scientific config left intact.
+    disposable = {
+        **config,
+        "initialization_seeds": [seed],
+        "expected_runs": len(config["arms"]),
+        "pilot_seed": -1,
+        "replay": {**config["replay"], "seed": seed},
+        "run_id_scheme": "synthetic-resource-seed-{seed}-{arm}",
+    }
+    hashes = inputs.hashes
+    return {
+        **bundle,
+        "config": disposable,
+        "batch_sha256": hashes,
+        "run_matrix": run_matrix(disposable, bundle["layout"], hashes),
+    }, inputs
+
+
+def _benchmark_rows(rows, batches):
+    for source in rows:
+        if "step" not in source:
+            continue
+        row = {
+            "step": source["step"],
+            "wall": source["wall"],
+            "update": "optimizer" in source,
         }
-        result["phase_seconds"]["worker_setup"] = process_setup * scientific_workers
-        # Warm-start and continuation supervisors each perform input verification.
-        result["phase_seconds"]["supervisor_verification"] = (
-            2 * parent_verification_seconds
+        for phase in ("calibration", "checkpoint"):
+            if phase in source:
+                row[phase] = source[phase]
+        if "refresh_transaction" in source:
+            row["calibration"] = sum(
+                source.get(key, 0.0)
+                for key in (
+                    "extraction",
+                    "fit",
+                    "score",
+                    "allocate",
+                    "candidate_other",
+                    "refresh_transaction",
+                )
+            )
+        if "evaluation" in source:
+            row.update(validation=source["evaluation"], validation_batches=batches)
+        yield row
+
+
+def _benchmark_audit(bundle, digest, root, budget, seed_count):
+    """Time one full audit and its output against a cohort-shaped synthetic fixture."""
+    config = bundle["config"]
+    seed = config["initialization_seeds"][0]
+    source_lock = read_json(root / "warm/lock.json")
+    fixture_started = perf_counter()
+    with TemporaryDirectory(dir=root) as directory:
+        fixture = Path(directory)
+        (fixture / "runs").mkdir()
+        (fixture / "warm").mkdir()
+        (fixture / "replay").symlink_to(root / "replay", target_is_directory=True)
+        ids = range(seed, seed + seed_count)
+        plans = []
+        for alias in ids:
+            for plan in bundle["run_matrix"]:
+                folder = root / "runs" / plan["id"]
+                run_id = config["run_id_scheme"].format(
+                    seed=alias, arm=plan["arm"]["id"]
+                )
+                target = fixture / "runs" / run_id
+                target.mkdir()
+                for path in folder.iterdir():
+                    if path.name != "result.json":
+                        (target / path.name).symlink_to(path)
+                result = read_json(folder / "result.json")
+                _publish_manifest(
+                    target / "result.json", {**result, "run_id": run_id, "seed": alias}
+                )
+                plans.append({**plan, "id": run_id, "seed": alias})
+        _publish_manifest(
+            fixture / "warm/lock.json",
+            {
+                "freeze_sha256": digest,
+                "seeds": {str(alias): source_lock["seeds"][str(seed)] for alias in ids},
+            },
         )
-        result["estimated_wall_seconds"] += (
-            result["phase_seconds"]["worker_setup"]
-            + result["phase_seconds"]["supervisor_verification"]
-        ) * result["safety_multiplier"]
-        limit_reasons = []
-        if result["estimated_wall_seconds"] > config["limits"]["wall_seconds"]:
-            limit_reasons.append("projected aggregate runtime exceeds frozen ceiling")
+        fixture_bundle = {
+            **bundle,
+            "run_matrix": plans,
+            "config": {
+                **config,
+                "initialization_seeds": list(ids),
+                "expected_runs": len(plans),
+            },
+        }
+        started = perf_counter()
+        budget.check()
+        audit = audit_results(fixture_bundle, digest, fixture)
+        if audit["status_counts"]["COMPLETE"] != len(plans):
+            raise ValueError(
+                "synthetic audit did not complete the entire reporting fixture"
+            )
+        _publish_manifest(root / "audit.json", {**audit, "synthetic_benchmark": True})
+        _publish_manifest(
+            root / "report.json",
+            {
+                **report_results(fixture_bundle, audit),
+                "synthetic_benchmark": True,
+            },
+        )
+        _publish_manifest(
+            root / "session.json",
+            {
+                "synthetic_benchmark": True,
+                "workers": [
+                    {"run_id": plan["id"], "status": "COMPLETE"} for plan in plans
+                ],
+            },
+        )
+        finished = perf_counter()
+    return finished - started, started - fixture_started + perf_counter() - finished
+
+
+def _benchmark_worker(args, config):
+    root = args.root
+    role, sample = args.role, args.sample
+    folder = root / sample
+    plan = read_json(root / "plan.json")
+    rows = []
+    work = fixture_seconds = 0.0
+    code, failure = 2, None
+    started = None
+    try:
         if (
-            max(result["peak_isolated_rss_bytes"], shared["peak_rss_bytes"])
-            >= config["limits"]["rss_bytes"]
+            role not in plan["roles"]
+            or plan["diagnostic_only"] is not args.diagnostic_only
         ):
-            limit_reasons.append(
-                "a pilot worker reached the frozen per-process RSS ceiling"
+            raise ValueError("benchmark worker differs from predeclared plan")
+        budget = ResourceBudget(root, config["limits"], args.deadline)
+        budget.check()
+        if args.diagnostic_only:
+            bundle, digest = read_freeze(REFERENCE_V4, historical=True)
+            if _json_bytes(environment(config)) != _json_bytes(bundle["runtime"]):
+                raise ValueError("diagnostic runtime differs from archived v4")
+            source = _benchmark_source(bundle)
+        else:
+            bundle, digest, _ = verified(args, config)
+            source = bundle["source"]
+        if digest != plan["freeze_sha256"] or source != plan["source"]:
+            raise ValueError("benchmark source or freeze changed while measuring")
+        if role == "supervisor":
+            code = 0
+        else:
+            seed_count = len(config["initialization_seeds"])
+            bundle, inputs = _synthetic_inputs({**bundle, "source": source}, sample)
+            digest = record_sha256(
+                {
+                    "kind": "synthetic-resource-only",
+                    "sample": sample,
+                    "inputs": inputs.hashes,
+                    "source": source["sha256"],
+                }
             )
-        if projected_artifacts > min(
-            result["available_disk_bytes"], config["limits"]["artifact_bytes"]
-        ):
-            limit_reasons.append(
-                "projected artifact bytes exceed frozen allowance or available disk"
+            seed = config["pilot_seed"]
+            started = perf_counter()
+            if role == "audit":
+                work, fixture_seconds = _benchmark_audit(
+                    bundle, digest, folder, budget, seed_count
+                )
+                code = 0
+            else:
+                mode, _, arm = (
+                    role.partition("-")
+                    if role.startswith(("arm-", "replay-"))
+                    else (role, "", None)
+                )
+                lock = (
+                    read_json(folder / "warm/lock.json")
+                    if mode in {"share", "arm", "replay"}
+                    else None
+                )
+                code = _execute_role(
+                    bundle,
+                    digest,
+                    inputs,
+                    folder,
+                    budget,
+                    mode,
+                    seed,
+                    arm,
+                    lock,
+                    timing_rows=rows,
+                )
+                if role == "warm-replay" and code == 0:
+                    _publish_manifest(
+                        folder / "warm/lock.json",
+                        {
+                            "freeze_sha256": digest,
+                            "synthetic_benchmark": True,
+                            "seeds": {
+                                str(seed): read_json(
+                                    _seed_dir(folder, "warm", seed) / "warm.json"
+                                )
+                            },
+                        },
+                    )
+            budget.check()
+            budget.check_artifacts()
+    except (
+        OSError,
+        RuntimeError,
+        ValueError,
+        TypeError,
+        KeyError,
+        StopIteration,
+    ) as exc:
+        failure = f"{type(exc).__name__}: {exc}"
+        code = 3 if isinstance(exc, ResourceStop) else 2
+    finally:
+        if started is not None and role != "audit":
+            work = perf_counter() - started
+        _publish_manifest(
+            root / "receipts" / f"{sample}-{role}.json",
+            {
+                "schema": BENCHMARK_RECEIPT,
+                "role": role,
+                "sample": sample,
+                "status": "COMPLETE"
+                if code == 0
+                else "RESOURCE_STOPPED"
+                if code == 3
+                else "FAILED",
+                "failure": failure,
+                "work_seconds": work,
+                "diagnostic_fixture_seconds": fixture_seconds,
+                "peak_rss_bytes": budget_peak(),
+                "timing_rows": list(_benchmark_rows(rows, plan["validation_batches"])),
+                "raw_timing_rows": rows,
+            },
+        )
+    return code
+
+
+def _measure_role(args, root, sample, role, deadline, diagnostic_only):
+    prefix = f"{sample}-{role}"
+    folder = root / sample
+    before = tree_bytes(folder)
+    command = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--bundle",
+        str(args.bundle.resolve()),
+        "--reference-v2",
+        str(args.reference_v2.resolve()),
+        "--corpus",
+        str(args.corpus.resolve()),
+        "--historical-full",
+        str(args.historical_full.resolve()),
+        "--historical-subset",
+        str(args.historical_subset.resolve()),
+        "_benchmark-worker",
+        "--root",
+        str(root),
+        "--sample",
+        sample,
+        "--role",
+        role,
+        "--deadline",
+        str(deadline),
+    ]
+    if diagnostic_only:
+        command.append("--diagnostic-only")
+    with (root / "receipts" / f"{prefix}.terminal.log").open("xb") as log:
+        started = perf_counter()
+        try:
+            result = subprocess.run(
+                command,
+                cwd=ROOT,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                timeout=max(0.001, deadline - started),
+                check=False,
             )
-        if limit_reasons:
-            result.update(status="BLOCKED", blockers=limit_reasons)
+            code, reason = result.returncode, None
+        except subprocess.TimeoutExpired:
+            code, reason = 3, "benchmark wall-clock deadline"
+        except OSError as exc:
+            code, reason = 2, str(exc)
+        elapsed = perf_counter() - started
+    path = root / "receipts" / f"{prefix}.json"
+    try:
+        receipt = read_json(path) if path.is_file() else {}
+        if not isinstance(receipt, dict):
+            raise TypeError("expected a JSON object")
+        _json_bytes(
+            receipt
+        )  # Reject invalid numbers before writing the derived process receipt.
+    except (OSError, ValueError, TypeError) as exc:
+        receipt, reason = {}, f"invalid benchmark receipt: {exc}"
+    if code != 0 or any(
+        receipt.get(key) != value
+        for key, value in {
+            "schema": BENCHMARK_RECEIPT,
+            "sample": sample,
+            "role": role,
+            "status": "COMPLETE",
+        }.items()
+    ):
+        receipt = {**receipt, "status": "RESOURCE_STOPPED" if code == 3 else "FAILED"}
+    record = {
+        **receipt,
+        "elapsed_seconds": elapsed,
+        "exit_code": code,
+        "artifact_bytes": tree_bytes(folder) - before,
+        "process_failure": reason,
+    }
+    _publish_manifest(root / "receipts" / f"{prefix}.process.json", record)
+    return record
+
+
+def _preflight(args, bundle, digest, *, diagnostic_only):
+    root = args.output.resolve()
+    if diagnostic_only and not root.is_relative_to(DIAGNOSTICS):
+        raise ValueError(f"diagnose-preflight output must be below {DIAGNOSTICS}")
+    if any(root.is_relative_to(DEFAULT.with_name(f"v{i}")) for i in range(1, 5)):
+        raise ValueError("archived result directories are read-only")
+    config = bundle["config"]
+    roles = workload(bundle, REFRESH_MODES)
+    archive, archive_digest = read_freeze(REFERENCE_V4, historical=True)
+    if archive["schema"] != V4_SCHEMA:
+        raise ValueError("v4 timing archive is missing")
+    history = historical_measurements(REFERENCE_V4.parent, archive_digest, roles)
+    source = _benchmark_source(archive) if diagnostic_only else bundle["source"]
+    root.parent.mkdir(parents=True, exist_ok=True)
+    root.mkdir()
+    (root / "receipts").mkdir()
+    _publish_manifest(
+        root / "plan.json",
+        {
+            "estimator": ESTIMATOR,
+            "diagnostic_only": diagnostic_only,
+            "samples": SAMPLES,
+            "roles": roles,
+            "role_order": list(roles),
+            "freeze_sha256": digest,
+            "source": source,
+            "validation_batches": bundle["validation_batches"],
+            "synthetic_only": True,
+            "diagnostic_worker_seconds": DIAGNOSTIC_WORKER_SECONDS
+            if diagnostic_only
+            else None,
+            "timing_bound": "development role phase maxima with pinned v4 floors; holdout verifies complete role wall and validation block and pass",
+            "declared_at_utc": datetime.now(UTC).isoformat(),
+        },
+    )
+    started = perf_counter()
+    deadline = started + (
+        DIAGNOSTIC_SECONDS if diagnostic_only else config["limits"]["wall_seconds"]
+    )
+    budget = ResourceBudget(root, config["limits"], deadline)
+    samples = {}
+    stopped = None
+    try:
+        for sample in SAMPLES:
+            folder = root / sample
+            for phase in ("warm", "warm-replay", "shared", "runs", "replay"):
+                (folder / phase).mkdir(parents=True, exist_ok=True)
+            records = samples[sample] = {}
+            for role in roles:
+                budget.check()
+                role_deadline = (
+                    min(deadline, perf_counter() + DIAGNOSTIC_WORKER_SECONDS)
+                    if diagnostic_only
+                    else deadline
+                )
+                records[role] = _measure_role(
+                    args,
+                    root,
+                    sample,
+                    role,
+                    role_deadline,
+                    diagnostic_only,
+                )
+                if records[role]["status"] == "RESOURCE_STOPPED":
+                    raise ResourceStop(
+                        f"{sample}/{role} reached benchmark resource limit"
+                    )
+                budget.check_artifacts()
+    except ResourceStop as exc:
+        stopped = str(exc)
+    result = estimate_cohort(
+        bundle,
+        roles,
+        samples,
+        history,
+        disk_free=shutil.disk_usage(root).free,
+        diagnostic_only=diagnostic_only,
+        supervisor_rss=budget_peak(),
+    )
+    result.update(
+        freeze_sha256=digest,
+        source=source,
+        elapsed_seconds=perf_counter() - started,
+        resource_stop=stopped,
+        synthetic_only=True,
+    )
+    if stopped:
+        result["status"] = "BLOCKED"
+        result["blockers"].append(stopped)
     _publish_manifest(root / "preflight.json", result)
-    emit(result)
+    emit(
+        {
+            key: value
+            for key, value in result.items()
+            if key
+            not in {"role_plan", "role_bounds", "observations", "source", "historical"}
+        }
+    )
     return 0 if result["status"] == "READY" else 3
 
 
@@ -806,6 +1128,11 @@ def main():
                 emit(result)
             return 0
         configure_runtime(config)
+        if args.command == "_benchmark-worker":
+            return _benchmark_worker(args, config)
+        if args.command == "diagnose-preflight":
+            bundle, digest = read_freeze(REFERENCE_V4, historical=True)
+            return _preflight(args, bundle, digest, diagnostic_only=True)
         if args.command == "_worker":
             return _worker(args, config)
         if args.command == "inspect":
@@ -868,7 +1195,7 @@ def main():
             )
             return 0
         if args.command == "preflight":
-            return _preflight(args, bundle, digest, perf_counter() - started)
+            return _preflight(args, bundle, digest, diagnostic_only=False)
         if args.command == "prepare-warm-starts":
             return _prepare_warm(args, bundle, digest, started)
         return _cohort(args, bundle, digest, started)

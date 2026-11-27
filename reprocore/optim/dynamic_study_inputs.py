@@ -41,6 +41,7 @@ from .dynamic_checkpoint import (
     runtime_identity,
 )
 from .dynamic_runner import FrozenBatches, _batch_hashes
+from .dynamic_study_preflight import ARCHIVES, ESTIMATOR, SAMPLES
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = "configs/wikitext2_dynamic_allocation_study_v1.json"
@@ -48,16 +49,18 @@ CONFIG_SHA256 = "a4da010d465a2c57823d2d9fd6e1383628a170ff2dd14c495f53f85c735c64c
 PROTOCOL = "docs/task022_dynamic_evaluation_protocol.md"
 DESIGN = "docs/task022_dynamic_allocation_design.md"
 SCRIPT = "scripts/run_dynamic_allocation_study.py"
-FREEZE_SCHEMA = "reprocore.task025.freeze.v4"
+FREEZE_SCHEMA = "reprocore.task025.freeze.v5"
 V3_SCHEMA = "reprocore.task025.freeze.v3"
+V4_SCHEMA = "reprocore.task025.freeze.v4"
 HISTORICAL_FREEZES = {
     "reprocore.task025.freeze.v1": "ff1426c7eed66a82f13b084b337f744b282da1e6a2fb0029c7f919bcdceec8b4",
     "reprocore.task025.freeze.v2": "c3171c58742b51013b2970ec3d1d410ac1f82b1c1be23be429aacebef8f55ace",
     V3_SCHEMA: "fecb7c23b275621c60554255a379c3dc58f845078c32886c71a534e5d6250d5c",
+    V4_SCHEMA: "eaab2bd1cacef7bcf6ed3fae88b1cad21507019b1df2ae9566657e1c5f69f7c9",
 }
 REFERENCE_SCHEMA = "reprocore.task025.freeze.v2"
 REFERENCE_V2 = ROOT / "results/task025_dynamic_study/v2/inputs"
-REFERENCE_V3 = ROOT / "results/task025_dynamic_study/v3/inputs"
+REFERENCE_V4 = ROOT / "results/task025_dynamic_study/v4/inputs"
 REFRESH_MODES = {"refit", "reproducibility", "pooled", "random"}
 HARDWARE_FIELDS = ("cpu", "memory", "hardware_model")
 
@@ -686,17 +689,30 @@ def compare_v2(scientific, reference_v2):
 
 def _freeze_lineage(scientific, runtime, reference_v2):
     v2 = compare_v2(scientific, reference_v2)
-    v3, digest = read_freeze(REFERENCE_V3, historical=True)
-    if v3["schema"] != V3_SCHEMA:
-        raise ValueError("v4 freeze requires the archived v3 input seal")
-    if _json_bytes(runtime) != _json_bytes(v3["runtime"]):
-        raise ValueError("v4 runtime differs from the archived v3 seal")
-    for field in v2["matched_fields_sha256"]:
-        if _json_bytes(scientific[field]) != _json_bytes(v3[field]):
+    v4, digest = read_freeze(REFERENCE_V4, historical=True)
+    if v4["schema"] != V4_SCHEMA:
+        raise ValueError("v5 freeze requires the archived v4 input seal")
+    if _json_bytes(runtime) != _json_bytes(v4["runtime"]):
+        raise ValueError("v5 runtime differs from the archived v4 seal")
+    hashes = v2["matched_fields_sha256"]
+    for field in hashes:
+        if _json_bytes(scientific[field]) != _json_bytes(v4[field]):
             raise ValueError(
-                f"scientific field differs from the archived v3 seal: {field}"
+                f"scientific field differs from the archived v4 seal: {field}"
             )
-    return {"supersedes_freeze_sha256": digest, "v2_comparison": v2}
+    return {
+        "supersedes_freeze_sha256": digest,
+        "v2_comparison": v2,
+        "v4_comparison": {
+            "reference_freeze_sha256": digest,
+            "matched_fields_sha256": hashes,
+        },
+        "resource_preflight": {
+            "estimator": ESTIMATOR,
+            "samples": list(SAMPLES),
+            "archives_sha256": ARCHIVES,
+        },
+    }
 
 
 def _freeze_bundle(scientific, source, runtime, reference_v2):
@@ -725,7 +741,9 @@ def seal_freeze(directory, bundle, reference_v2=REFERENCE_V2):
         raise ValueError("scientific freeze source fingerprint or Git HEAD mismatch")
     lineage = _freeze_lineage(bundle, bundle["runtime"], reference_v2)
     if any(bundle.get(key) != value for key, value in lineage.items()):
-        raise ValueError("scientific freeze is missing the verified v2 and v3 lineage")
+        raise ValueError(
+            "scientific freeze is missing verified v5 lineage or estimator provenance"
+        )
     directory.mkdir()
     digest = _publish_manifest(directory / "freeze.json", bundle)
     _publish_manifest(
@@ -743,7 +761,7 @@ def read_freeze(directory, *, historical=False):
         not historical or HISTORICAL_FREEZES.get(schema) != seal["freeze_sha256"]
     ):
         raise ValueError(
-            "invalid input seal format for this operation; v1/v2/v3 are historical"
+            "invalid input seal format for this operation; v1/v2/v3/v4 are historical"
         )
     bundle = _verified_json(directory / "freeze.json", seal["freeze_sha256"])
     if bundle.get("schema") != schema or record_sha256(bundle) != seal["freeze_sha256"]:

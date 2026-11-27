@@ -9,7 +9,6 @@ import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from statistics import median
 from time import perf_counter
 
 import numpy as np
@@ -44,7 +43,6 @@ from .strong_baselines_study import new_arm
 RUN_SCHEMA = "reprocore.task025.run.v1"
 SNAPSHOT_SCHEMA = "reprocore.task025.static_boundary.v1"
 WARM_SCHEMA = "reprocore.task025.warm_lock.v1"
-PREFLIGHT_SCHEMA = "reprocore.task025.preflight.v3"
 PHASES = (
     "startup",
     "forward_backward",
@@ -434,7 +432,15 @@ def _phase_setter(outcome):
 
 
 def run_warm_start(
-    bundle, digest, inputs, seed, directory, budget, *, replay_from=None
+    bundle,
+    digest,
+    inputs,
+    seed,
+    directory,
+    budget,
+    *,
+    replay_from=None,
+    timing_rows=None,
 ):
     config = bundle["config"]
     if seed not in config["initialization_seeds"]:
@@ -462,7 +468,8 @@ def run_warm_start(
         )
         if start != cut:
             raise ValueError("warm replay requires the independent midpoint")
-    records, timings = {}, []
+    records = {}
+    timings = [] if timing_rows is None else timing_rows
     for step in range(start + 1, settings.max_steps + 1):
         budget.check()
         tick = perf_counter()
@@ -921,7 +928,18 @@ def run_arm(
     return result
 
 
-def replay_dynamic(cut, spec, inputs, factory, selector, evaluator, directory, check):
+def replay_dynamic(
+    cut,
+    spec,
+    inputs,
+    factory,
+    selector,
+    evaluator,
+    directory,
+    check,
+    *,
+    timing_rows=None,
+):
     """Resume in a fresh worker and write the exact logical endpoint."""
     runner = StudyRunner.resume(
         cut, spec, inputs, factory, selector=selector, evaluation=evaluator
@@ -929,12 +947,16 @@ def replay_dynamic(cut, spec, inputs, factory, selector, evaluator, directory, c
     end = spec.settings.max_steps
     if runner.completed_updates >= end:
         raise ValueError("replay requires a checkpoint before the endpoint")
-    for step in range(runner.completed_updates + 1, end + 1):
-        check()
-        result = runner.advance(
-            step, directory=directory, checkpoint_at=(end,) if step == end else ()
-        )
-    return result[end]
+    try:
+        for step in range(runner.completed_updates + 1, end + 1):
+            check()
+            result = runner.advance(
+                step, directory=directory, checkpoint_at=(end,) if step == end else ()
+            )
+        return result[end]
+    finally:
+        if timing_rows is not None:
+            timing_rows.extend(runner.timings)
 
 
 def checkpoint_exact(left, right, spec, factory):
@@ -947,148 +969,6 @@ def checkpoint_exact(left, right, spec, factory):
         for path, row in zip((left, right), records, strict=True)
     ]
     return exact_equal(*payloads)
-
-
-def synthetic_validation_timing(config, count, budget):
-    generator = torch.Generator(device=CPU).manual_seed(config["pilot_seed"])
-    model = warm_arm(config, config["pilot_seed"]).model
-    context = config["model"]["context_length"]
-    shape = (config["batch_size"], context + 1)
-    samples = []
-    for _ in range(count):
-        budget.check()
-        tokens = torch.randint(
-            config["model"]["vocab_size"], shape, generator=generator
-        )
-        started = perf_counter()
-        evaluate(
-            model, ((tokens[:, :-1].contiguous(), tokens[:, 1:].contiguous()),), CPU
-        )
-        samples.append(perf_counter() - started)
-    return {
-        "label": "synthetic timing only",
-        "batch_seconds": samples,
-        "peak_rss_bytes": peak_rss_bytes(),
-    }
-
-
-def estimate_cohort(
-    bundle, runs, validation, shared, *, disk_free, artifact_bytes, reporting_seconds
-):
-    config = bundle["config"]
-    settings = config["preflight"]
-    expected_arms = {a["id"] for a in config["arms"]}
-    if set(runs) != expected_arms or any(
-        row["status"] != "COMPLETE" for row in runs.values()
-    ):
-        raise ValueError("complete bounded preflight required to estimate the cohort")
-    n = len(config["initialization_seeds"])
-    horizon = config["training"]["max_steps"]
-    validation_seconds = max(validation["batch_seconds"]) * bundle["validation_batches"]
-    update_seconds, refresh_seconds, io_seconds, startup_seconds = {}, {}, {}, {}
-    for name, row in runs.items():
-        activity = {
-            "extraction",
-            "fit",
-            "score",
-            "allocate",
-            "candidate_other",
-            "refresh_transaction",
-        }
-        updates = [
-            step["wall"]
-            for step in row["timing_rows"]
-            if "optimizer" in step
-            and "refresh_transaction" not in step
-            and "checkpoint" not in step
-        ]
-        if not updates:
-            raise ValueError(f"missing clean pilot update timings for {name}")
-        update_seconds[name] = max(updates)
-        refresh_seconds[name] = math.fsum(
-            row["timing"]["phase_seconds"][key] for key in activity
-        )
-        io_seconds[name] = row["timing"]["phase_seconds"]["checkpoint"]
-        startup_seconds[name] = row["timing"]["phase_seconds"]["startup"]
-    replay_arms = [a["id"] for a in config["arms"] if a["mode"] in REFRESH_MODES]
-    replay_updates = horizon - config["replay"]["step"]
-    adamw = "restarted_adamw"
-    counts = {
-        "warm_updates": n * horizon,
-        "warm_replay_updates": n * (horizon // 2),
-        "continuation_updates": n * horizon * len(runs),
-        "replay_updates": replay_updates * len(replay_arms),
-        "continuation_evaluations": n * len(runs) * len(config["evaluation_steps"]),
-        "replay_evaluations": len(replay_arms)
-        * sum(s > config["replay"]["step"] for s in config["evaluation_steps"]),
-        "shared_startup_events": n,
-        "scheduled_refreshes": n
-        * len(replay_arms)
-        * (len(config["calibration_steps"]) - 1),
-        "replay_refreshes": len(replay_arms)
-        * sum(s > config["replay"]["step"] for s in config["calibration_steps"]),
-    }
-    components = {
-        "warm_updates_and_replay": (
-            counts["warm_updates"] + counts["warm_replay_updates"]
-        )
-        * update_seconds[adamw],
-        "continuation_updates": n * horizon * sum(update_seconds.values()),
-        "continuation_replay_updates": replay_updates
-        * sum(update_seconds[a] for a in replay_arms),
-        "full_validation": (
-            counts["continuation_evaluations"] + counts["replay_evaluations"]
-        )
-        * validation_seconds,
-        "initial_calibration": n * shared["timing"]["elapsed_seconds"],
-        "scheduled_calibration": n
-        * (len(config["calibration_steps"]) - 1)
-        * sum(refresh_seconds.values()),
-        "replay_calibration": sum(
-            s > config["replay"]["step"] for s in config["calibration_steps"]
-        )
-        * sum(refresh_seconds.values()),
-        "startup": (n + 1) * sum(startup_seconds.values())
-        + 2 * n * startup_seconds[adamw],
-        "checkpoint": n
-        * (
-            2 * io_seconds[adamw]
-            + io_seconds[adamw]
-            + sum(io_seconds.values())
-            + sum(io_seconds[a] for a in replay_arms)
-        )
-        + sum(io_seconds[a] for a in replay_arms),
-        "report_and_audit": reporting_seconds,
-    }
-    elapsed = (
-        math.fsum(components.values()) * settings["safety_multiplier"]
-        + settings["fixed_overhead_seconds"]
-    )
-    rss = max(
-        validation["peak_rss_bytes"], *(row["peak_rss_bytes"] for row in runs.values())
-    )
-    limits = config["limits"]
-    feasible = (
-        elapsed <= limits["wall_seconds"]
-        and rss < limits["rss_bytes"]
-        and artifact_bytes <= min(disk_free, limits["artifact_bytes"])
-    )
-    return {
-        "status": "READY" if feasible else "BLOCKED",
-        "counts": counts,
-        "phase_seconds": components,
-        "safety_multiplier": settings["safety_multiplier"],
-        "fixed_overhead_seconds": settings["fixed_overhead_seconds"],
-        "estimated_wall_seconds": elapsed,
-        "validation_seconds_per_full_pass": validation_seconds,
-        "validation_sample_median_seconds": median(validation["batch_seconds"]),
-        "update_upper_seconds_by_arm": update_seconds,
-        "refresh_seconds_by_arm": refresh_seconds,
-        "peak_isolated_rss_bytes": rss,
-        "estimated_artifact_bytes": artifact_bytes,
-        "available_disk_bytes": disk_free,
-        "limits": limits,
-    }
 
 
 @contextmanager

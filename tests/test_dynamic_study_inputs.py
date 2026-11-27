@@ -274,42 +274,48 @@ def test_archived_v2_is_comparison_only_and_all_scientific_fields_must_match(
             key: record_sha256(value) for key, value in scientific.items()
         },
     }
-    with pytest.raises(ValueError, match="v1/v2/v3 are historical"):
+    with pytest.raises(ValueError, match="v1/v2/v3/v4 are historical"):
         study.validate_freeze(tmp_path, {}, None)
     for field in scientific:
         with pytest.raises(ValueError, match=f"differs .* {field}$"):
             study.compare_v2({**scientific, field: None}, tmp_path)
 
-    v3 = tmp_path / "v3"
-    v3.mkdir()
+    v4 = tmp_path / "v4"
+    v4.mkdir()
     runtime = {"cpu": "Apple M2", "memory": "8 GB", "hardware_model": "Mac14,2"}
-    monkeypatch.setattr(study, "REFERENCE_V3", v3)
+    monkeypatch.setattr(study, "REFERENCE_V4", v4)
 
-    def write_v3(science):
-        bundle = {"schema": study.V3_SCHEMA, "runtime": runtime, **science}
+    def write_v4(science):
+        bundle = {"schema": study.V4_SCHEMA, "runtime": runtime, **science}
         digest = record_sha256(bundle)
-        (v3 / "freeze.json").write_bytes(_json_bytes(bundle))
-        (v3 / "seal.json").write_bytes(
-            _json_bytes({"schema": study.V3_SCHEMA, "freeze_sha256": digest})
+        (v4 / "freeze.json").write_bytes(_json_bytes(bundle))
+        (v4 / "seal.json").write_bytes(
+            _json_bytes({"schema": study.V4_SCHEMA, "freeze_sha256": digest})
         )
         return bundle, digest
 
-    bundle, digest = write_v3(scientific)
-    monkeypatch.setitem(study.HISTORICAL_FREEZES, study.V3_SCHEMA, digest)
-    assert study.read_freeze(v3, historical=True) == (bundle, digest)
-    with pytest.raises(ValueError, match="v1/v2/v3 are historical"):
-        study.validate_freeze(v3, {}, None)
-    assert study._freeze_lineage(scientific, runtime, tmp_path) == {
-        "supersedes_freeze_sha256": digest,
-        "v2_comparison": study.compare_v2(scientific, tmp_path),
+    bundle, digest = write_v4(scientific)
+    monkeypatch.setitem(study.HISTORICAL_FREEZES, study.V4_SCHEMA, digest)
+    assert study.read_freeze(v4, historical=True) == (bundle, digest)
+    with pytest.raises(ValueError, match="v1/v2/v3/v4 are historical"):
+        study.validate_freeze(v4, {}, None)
+    lineage = study._freeze_lineage(scientific, runtime, tmp_path)
+    assert lineage["supersedes_freeze_sha256"] == digest
+    assert lineage["v2_comparison"] == study.compare_v2(scientific, tmp_path)
+    assert lineage["v4_comparison"] == {
+        "reference_freeze_sha256": digest,
+        "matched_fields_sha256": lineage["v2_comparison"]["matched_fields_sha256"],
     }
+    assert lineage["resource_preflight"]["estimator"] == study.ESTIMATOR
+    assert lineage["resource_preflight"]["samples"] == list(study.SAMPLES)
+    assert lineage["resource_preflight"]["archives_sha256"] == study.ARCHIVES
     for field in runtime:
-        with pytest.raises(ValueError, match="v4 runtime differs"):
+        with pytest.raises(ValueError, match="v5 runtime differs"):
             study._freeze_lineage(scientific, {**runtime, field: "changed"}, tmp_path)
-    _, changed_digest = write_v3({**scientific, "sampling": {}})
-    with pytest.raises(ValueError, match="v1/v2/v3 are historical"):
-        study.read_freeze(v3, historical=True)
-    monkeypatch.setitem(study.HISTORICAL_FREEZES, study.V3_SCHEMA, changed_digest)
+    _, changed_digest = write_v4({**scientific, "sampling": {}})
+    with pytest.raises(ValueError, match="v1/v2/v3/v4 are historical"):
+        study.read_freeze(v4, historical=True)
+    monkeypatch.setitem(study.HISTORICAL_FREEZES, study.V4_SCHEMA, changed_digest)
     with pytest.raises(ValueError, match="scientific field differs .* sampling$"):
         study._freeze_lineage(scientific, runtime, tmp_path)
 
