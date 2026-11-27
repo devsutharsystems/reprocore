@@ -672,7 +672,7 @@ def run_arm(
     return result
 
 
-def _fit(output, model, corpus, plan, protocol, identity):
+def _fit(output, model, corpus, plan, protocol, identity, *, on_gradients=None):
     output.mkdir(parents=True, exist_ok=False)
     started = perf_counter()
     result = {"identity": identity}
@@ -681,7 +681,12 @@ def _fit(output, model, corpus, plan, protocol, identity):
         if plan["status"] != "valid":
             raise InvalidRun("calibration_failure", "; ".join(plan["failures"]))
         bases, _, _ = pilot.fit_bases(
-            model, corpus, plan, protocol["selection"], output
+            model,
+            corpus,
+            plan,
+            protocol["selection"],
+            output,
+            on_gradients=on_gradients,
         )
         if model_hashes(model) != identity["initial_model_tensor_sha256"] or any(
             p.grad is not None for p in model.parameters()

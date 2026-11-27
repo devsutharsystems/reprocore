@@ -216,6 +216,8 @@ def fit_bases(
     plan: dict,
     selection: dict,
     output: Path,
+    *,
+    on_gradients=None,
 ) -> tuple[dict, dict, dict]:
     """Reuse the Task 007 selectors on the same two frozen training gradients."""
     weights = projection_weights(model)
@@ -321,6 +323,8 @@ def fit_bases(
         raise ValueError(
             f"{len(failures)} calibration failures recorded in {output / 'basis_provenance.json'}"
         )
+    if on_gradients is not None:
+        on_gradients(gradients)
     return bases, timings, provenance
 
 

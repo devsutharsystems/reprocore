@@ -1,0 +1,240 @@
+{
+  "schema_version": 1,
+  "study": "Task 014 exploratory fixed-subspace basis-orientation control",
+  "informed_by": "Task 013 motivated this diagnostic through its exploratory mean Delta of -0.004681 nats/token. The design reuses its models, calibration windows, and schedule 1, and was frozen before measuring new optimizer outcomes.",
+  "git_head": "0cabe137ac4e6796ccc30c140dbd6ed4435510fb",
+  "source": {
+    "task008_protocol_sha256": "7ff9f0699845bca8325b45a017ecf3c427945c1d5a0ac4e1961d681e921edc89",
+    "task008_sampling_plan_sha256": "7c9ecc780a304876a0f651c40b3056033d22eaa0de0b50863ae19887f5e24ff3",
+    "task008_dataset_manifest_sha256": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652",
+    "full_corpus_manifest_sha256": "b5ce51c46f835d360cae74d566c185fa440f990d851826c7f14bb641e8c745da",
+    "step": 80
+  },
+  "checkpoints": [
+    {
+      "initialization_seed": 180,
+      "shuffle_seed": 181,
+      "checkpoint_sha256": "45a465b84eea93f9c8bce682184a35687ab4cec958bb5add596109d7ef6bfdd4",
+      "training_manifest_sha256": "8f95054bf1b037a262ae45db6e1f4ddc0f89124f1b5505cef7e99e4df798cd88"
+    },
+    {
+      "initialization_seed": 182,
+      "shuffle_seed": 183,
+      "checkpoint_sha256": "89a9d3fc2dde82fff3433f07c1596a74ee2727b0f845db6f75afb685da94da88",
+      "training_manifest_sha256": "b3f60c8e19abe34b1d6038a3de5cbba470af8b6c64a77c84f54701b526a425b2"
+    },
+    {
+      "initialization_seed": 184,
+      "shuffle_seed": 185,
+      "checkpoint_sha256": "66baba5695583e89bf3ebbf8cfd63a08d8c1112156531478326d637117b1909b",
+      "training_manifest_sha256": "b924cfdcd6fe8b6e76b7337fefd4aad5087ce659ee7cea045c5e9f6558481e6f"
+    }
+  ],
+  "dataset": {
+    "source": "wikitext-2-raw-v1",
+    "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "corpus_fingerprint": "6870c4d5b8519f0d60abae66425ef5108ec6d1b43ce43318c1bd1fa51bba0b82",
+    "train_validation_fingerprint": "446db407a0e1b2d958611845b782750f08a5f4e7453177ec0b28b8856f45e675",
+    "max_documents_per_split": 64,
+    "max_bytes_per_document": 2048,
+    "train_windows": 1984,
+    "validation_windows": 1860,
+    "validation_target_tokens": 119040,
+    "tokenizer": "byte"
+  },
+  "model": {
+    "vocab_size": 257,
+    "context_length": 64,
+    "n_layers": 2,
+    "d_model": 64,
+    "n_heads": 4,
+    "mlp_ratio": 2,
+    "dropout": 0.0,
+    "tie_weights": true
+  },
+  "model_parameter_count": 87616,
+  "expected_state_bytes": {
+    "reproducibility": 219840,
+    "energy_pooled": 219840
+  },
+  "selection": {
+    "candidate_rank": 8,
+    "rank": 4,
+    "projection_count": 12,
+    "batch_size": 8,
+    "plans": {
+      "A": 220,
+      "B": 221
+    },
+    "eligible_matrices": {
+      "blocks.0.attn.q_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.attn.k_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.attn.v_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.attn.out_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.0.mlp.up_proj.weight": [
+        128,
+        64
+      ],
+      "blocks.0.mlp.down_proj.weight": [
+        64,
+        128
+      ],
+      "blocks.1.attn.q_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.attn.k_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.attn.v_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.attn.out_proj.weight": [
+        64,
+        64
+      ],
+      "blocks.1.mlp.up_proj.weight": [
+        128,
+        64
+      ],
+      "blocks.1.mlp.down_proj.weight": [
+        64,
+        128
+      ]
+    },
+    "procedure": "Load the exact saved Task 013 plans A and B. Both selectors share the same two unclipped FP32 official train gradients at the unmodified warm start. Reuse Task 012 selection, numerical-rank tests, and cutoff-tie rules once per checkpoint and calibration plan."
+  },
+  "continuation": {
+    "context_length": 64,
+    "batch_size": 8,
+    "tail_scale": 1.0,
+    "training": {
+      "max_steps": 40,
+      "eval_interval": 10,
+      "learning_rate": 0.003,
+      "weight_decay": 0.01,
+      "betas": [
+        0.9,
+        0.999
+      ],
+      "epsilon": 1e-08,
+      "grad_clip_norm": 1.0,
+      "device": "cpu"
+    },
+    "schedules": {
+      "1": 230
+    },
+    "procedure": "Load the exact ordered 40 batches from Task 013 schedule_1.json. Verify their identities and that all indices are distinct and exclude both calibration plans.",
+    "evaluation_steps": [
+      0,
+      10,
+      20,
+      30,
+      40
+    ],
+    "validation": "Full token-weighted next-token cross-entropy in nats over the prepared official validation partition in fixed window order."
+  },
+  "optimizer": {
+    "dtype": "float32",
+    "compute": "CPU; deterministic PyTorch; highest FP32 matmul precision; AdamW foreach=False.",
+    "projected_update": [
+      "H = U.T @ G",
+      "M = beta1 * M + (1 - beta1) * H",
+      "V = beta2 * V + (1 - beta2) * H.square()",
+      "Mhat = M / (1 - beta1**t)",
+      "Vhat = V / (1 - beta2**t)",
+      "D = U @ (Mhat / (sqrt(Vhat) + eps)) + tail_scale * (G - U @ H)",
+      "W = (1 - lr * weight_decay) * W - lr * D"
+    ],
+    "parameter_rules": "Clone step-80 weights. All moments and counters start at zero (common AdamW allocates lazily). Apply global L2 clipping before updating. Keep U fixed. Apply decoupled weight decay once and use ordinary AdamW once on each unique common parameter."
+  },
+  "primary": {
+    "endpoint": 40,
+    "orientation_shift": "R(s,c,m,q) = L(s,c,m,q) - L(s,c,m,canonical). Positive means higher loss. Canonical R is zero when the arm is valid.",
+    "delta": "Delta(s,c,q) = L(s,c,reproducibility,q) - L(s,c,energy_pooled,q). Negative favors reproducibility and exact equality is a tie.",
+    "orientation_effect": "Delta(s,c,q) - Delta(s,c,canonical). A winner reversal requires opposite nonzero signs; a transition to or from a tie is counted separately.",
+    "aggregation": "Average plans equally inside each seed per method and orientation before averaging the three seed means equally. Average both rotations equally for the combined mean absolute shift or absolute Delta change. Report descriptive sample SD (ddof=1) of seed summaries. Require all contributing cells for each seed summary and all seeds for each across-seed summary. Preserve individual valid rows and counts when summaries are unavailable.",
+    "inference": "Compare cell-level signs, seed-level means, and the magnitude of absolute Delta changes with the historical two-schedule mean magnitude of 0.004681. Use descriptive evidence from the three independent warm starts; training continuations, plans, and orientations are repeated measures."
+  },
+  "secondary": [
+    "Raw initial, training and validation trajectories, final loss and initial-to-final change.",
+    "For each method and rotated condition report signed and absolute shifts; combine rotations for mean absolute shift and extrema within each seed and overall.",
+    "Report plan B minus A for shift and Delta at fixed seed and orientation, including absolute-shift changes; report seed-level variation. Count negative, positive, tied and unavailable Deltas, reversals and tie transitions overall and by orientation.",
+    "Report actual persistent state tensor allocation by role and phase, calibration and training times, process CPU and wall time, and cumulative peak process RSS."
+  ],
+  "invalid_policy": {
+    "calibration_failure": "Duplicate/overlapping calibration windows, incomplete calibration, any extraction failure, insufficient numerical rank or unresolved cutoff under Task 012 checks invalidates both projected comparisons for that model/plan. Preserve selector diagnostics and exact reason. No replacement.",
+    "nonfinite_gradient": "Reject a nonfinite or non-clippable gradient (including nonfinite global norm). During calibration also record selector status for any affected matrices.",
+    "nonfinite_loss": "Reject nonfinite training or evaluation loss through the checked loss path.",
+    "missing_checkpoint": "Preserve a preflight failure for the affected historical model. Do not train if any checkpoint or corpus prerequisite fails.",
+    "invalid_optimizer_state": "Reject nonfinite moments, negative second moments, invalid counters, frozen-basis drift, wrong partition/settings, or failed snapshot validation/replay.",
+    "state_memory_mismatch": "Reject missing or mismatched persistent state schema, storage versus frozen budgets, or unequal projected allocation within a block.",
+    "unexpected_missing_parameter": "Reject a parameter or gradient missing from the frozen trainable partition or any missing update. Each unique parameter's state counter must equal the completed step.",
+    "incomplete_training_schedule": "Reject any mismatch or omission in realized windows, update steps, validation steps or final endpoint. An interrupted process has no valid result for unfinished arms.",
+    "pairing": "Require matched model tensors, calibration hashes, training window schedules, validation coverage, rotation identity and optimizer memory schemas. For a within-method shift, require matching warm start, schedule, calibration, and memory across orientations. Surface incomplete cells in tables and aggregation.",
+    "rotation_failure": "Preserve the keyed seed, parameter, orientation and reason for any failed generation or invariant check. Block the affected rotated arm, or both methods if their common Q failed. Keep all valid cells. Do not resample.",
+    "checkpoint_replay": "Restore both projected arms of seed 180, plan A, Haar A at step 20 and continue through step 40. Failure invalidates the affected arm and is reported separately."
+  },
+  "memory": {
+    "persistent": "Actual owned tensor storages after initialization, first and final updates. Count projected first and second moments and int64 counters, frozen bases, and ordinary AdamW first and second moments and FP32 counters separately. Model bytes count unique model parameters separately.",
+    "excluded": "Model weights, gradients, activations, transient updates, saved snapshots, calibration buffers, and Python overhead are outside optimizer-state bytes. Process peak RSS includes process allocations and is a cumulative high-water mark."
+  },
+  "runtime": {
+    "threads": 2,
+    "interop_threads": 1,
+    "python_major_minor": [
+      3,
+      12
+    ],
+    "torch_version": "2.15.0",
+    "profile_steps": 2,
+    "profile_block": {
+      "initialization_seed": 180,
+      "plan": "A",
+      "schedule": "1",
+      "orientation": "haar_a"
+    },
+    "replay_interruption_step": 20,
+    "max_profile_peak_rss_bytes": 2147483648,
+    "max_estimated_study_seconds": 300,
+    "max_estimated_artifact_bytes": 67108864,
+    "projection": "Profile both arms of the prespecified rotated block for two updates and exact step-1 replay. Estimate full run wall time from the slower measured per-step and validation rates plus measured profile overhead, then add the prespecified step-20 replays. Estimate storage from measured checkpoints and result schemas, scaling metric rows separately. Retain all final snapshots and only the prescribed interruption snapshots.",
+    "execution": "Freeze protocol, inputs and Q before calibration; prepare all six calibrations and basis tensors before any updates. Profile one matched pair, then execute 36 sequential full arms with both replays in the prespecified block.",
+    "cpu_rng_seed": 0
+  },
+  "historical_task013": {
+    "protocol_sha256": "6331b29dbfb5f0c022556abdedd7cddb3d3ea9f5b97ff19e95666ce8919b2fdd",
+    "plan_sha256": {
+      "calibration_A.json": "7330199e46086ee106793ffb8e67ce7611940184c4a0c3a4dac05f38c95e9c71",
+      "calibration_B.json": "91daddd4de732a2436826651aec19ad7be8b02f303d32e4090eabd2977254b3f",
+      "schedule_1.json": "21dd4578ae178a90e2254b90232ec9ddb86c6e8c81eb3bc0b1f191425a6bb156"
+    },
+    "reported_mean_delta": -0.004681,
+    "reported_seed_sample_sd": 0.005891
+  },
+  "orientations": {
+    "seeds": {
+      "canonical": null,
+      "haar_a": 240,
+      "haar_b": 241
+    },
+    "construction": "Derive each local CPU RNG seed from the first 8 bytes of SHA-256 over the UTF-8 compact JSON array [\"reprocore.task014.haar.v1\", orientation_seed, parameter_name], read big endian and mask to 63 bits. Draw a rank-by-rank standard Gaussian CPU FP64 matrix, apply reduced QR, and multiply each Q column by the sign of the corresponding diagonal of R. A zero or nonfinite diagonal fails without a redraw. Use O(r) including both determinant signs. Reuse each Q across both selectors, all models, and both calibration plans. Rotate in FP64 then store the resulting basis in FP32; use the canonical FP32 basis verbatim.",
+    "checks": "Check shape, both basis Gram matrices, U U.T equality, projected coordinates, projected gradient, captured energy, and residuals on both exact train calibration gradients. Use maximum absolute error for Gram/projector entries, L2 (Frobenius) error normalized by full gradient norm for gradients/coordinates/residuals, and absolute captured-energy fraction difference. Rank follows from the checked number of orthonormal columns.",
+    "absolute_tolerance": 2e-06,
+    "relative_tolerance": 1e-06
+  }
+}
