@@ -68,7 +68,7 @@ from reprocore.optim.dynamic_study_report import (
     report_results,
 )
 
-DEFAULT = ROOT / "results/task025_dynamic_study/v3"
+DEFAULT = ROOT / "results/task025_dynamic_study/v4"
 APPROVAL_SCHEMA = "reprocore.task025.stage_b_approval.v1"
 
 
