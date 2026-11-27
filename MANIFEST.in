@@ -1,0 +1,6 @@
+include .gitignore
+include configs/*.json configs/*.yaml
+include docs/*.md
+include docs/evidence/*.md docs/evidence/*.csv docs/evidence/*.json
+include docs/figures/*.png docs/figures/*.json
+include scripts/*.py tests/*.py

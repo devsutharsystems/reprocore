@@ -1,9 +1,9 @@
 # Attribution and redistribution
 
-**LICENSE DECISION REQUIRED.** The repository has no project `LICENSE` or
-`NOTICE`, no project license field, and no project SPDX headers.
-The owner must explicitly approve terms before a conventional open-source
-release. Public GitHub visibility by itself grants no general reuse rights.
+**OWNER APPROVAL REQUIRED.** The repository has no project `LICENSE` or
+`NOTICE`, project license field or project SPDX headers. Record the owner's
+explicit approval of the terms and scope before publication. Repository
+visibility is a separate decision.
 [GitHub licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository)
 
 ## Dataset and research materials
@@ -19,14 +19,13 @@ and records the preprocessing and split handling.
 [Pinned shards listing](https://huggingface.co/datasets/Salesforce/wikitext/tree/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1) ·
 [Loader](../reprocore/data/wikitext.py)
 
-The pinned dataset card metadata lists CC BY-SA 3.0 and GFDL, while
-its licensing section names CC BY-SA 4.0. The applicable version, GFDL
-version and conditions for redistribution of the exact corpus or
-snapshots are **NOT VERIFIED**. The checked-in CSVs and plots report
-derived study measurements. The owner should confirm rights for the
-proposed evidence release and keep corpus shards, article text,
-basis bundles and model checkpoints out of it unless their respective
-redistribution rights are verified.
+The pinned dataset card metadata lists CC BY-SA 3.0 and GFDL. Its licensing
+section names CC BY-SA 4.0. The applicable version, GFDL version and conditions
+for redistribution of the exact corpus remain unresolved. Obtain a rights
+review before proposing redistribution of that material. The local candidate
+contains derived study measurements and excludes corpus shards, article text,
+basis bundles and model checkpoints. Review evidence and checkpoint rights
+separately for any future release scope.
 [Pinned dataset card](https://huggingface.co/datasets/Salesforce/wikitext/blob/b08601e04326c79dfdd32d625aee71d232d685c3/README.md) ·
 [Public evidence inventory](evidence/README.md)
 
@@ -47,14 +46,39 @@ distribution carries its own terms and any bundled component notices.
 | Ruff | MIT for Ruff, with additional third-party notices. [Upstream notice](https://github.com/astral-sh/ruff/blob/main/LICENSE) |
 | setuptools and pip | MIT for each project, with notices for separately bundled code. [setuptools notice](https://raw.githubusercontent.com/pypa/setuptools/main/LICENSE) · [pip notice](https://github.com/pypa/pip/blob/main/LICENSE.txt) |
 
+## License options for owner review
+
+These examples describe choices for the project's own material. The full
+texts govern their respective terms. Dataset and checkpoint rights require
+separate review.
+
+| Option | Consideration |
+| --- | --- |
+| MIT | Permissive reuse with preservation of the copyright and permission notices. [License text](https://opensource.org/license/mit) |
+| Apache 2.0 | Permissive reuse with an express patent grant, conditions for changes and retention of applicable notices. [License text](https://www.apache.org/licenses/LICENSE-2.0) |
+| GPL version 3 | Copyleft terms for conveying covered works, including source availability obligations. [License text](https://opensource.org/license/gpl-3.0) |
+
 ## Owner decisions before publication
 
+All decisions below are **OWNER APPROVAL REQUIRED**.
+
 - [ ] Confirm ownership and contributor permissions for code, configs,
-  documentation, figures and derived evidence.
-- [ ] Approve an explicit license and scope for each category and identify
-  any material governed by separate terms.
-- [ ] Confirm the rights and attribution for any proposed external data or
-  assets. Treat checkpoint and dataset redistribution as separate decisions.
-- [ ] Record required notices and carry the approved terms into repository
-  files and package metadata. Review the exact release contents and retain
-  any notices required by their terms.
+  documentation, figures and derived evidence. Decide the terms for future
+  contributions.
+- [ ] Approve the project license, copyright notices and scope. Identify any
+  separate terms and required attributions. Apply the approved terms to the
+  repository and distribution metadata before rebuilding.
+- [ ] Approve the dataset citation and attribution wording. Confirm the scope
+  excludes corpus redistribution, or resolve the upstream licensing conflict
+  and applicable obligations before authorizing any broader scope.
+- [ ] Approve the proposed exclusion of historical checkpoints, basis bundles
+  and raw research records, or establish redistribution rights and explicit
+  scope for any proposed inclusion.
+- [ ] Approve the exact public evidence scope, including the derived tables,
+  figures, reports and provenance that would accompany the source.
+- [ ] Approve the package version, release name and any release date. The
+  current metadata is `0.1.0`. Research-engineering v1 names the milestone.
+- [ ] Choose the intended Git remote and GitHub repository visibility, and
+  decide whether to authorize an official GitHub release and tag.
+- [ ] Separately decide whether to publish to a package index, and specify
+  the destination and approved artifacts if so.

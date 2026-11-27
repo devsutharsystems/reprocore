@@ -4,8 +4,10 @@ ReproCore's distribution and import name are both `reprocore`. The audited
 package version is `0.1.0`. Its PEP 517 backend is
 `setuptools.build_meta` with `setuptools>=69`. The wheel ships the
 `reprocore` package and its Python subpackages, including the synthetic
-smoke module. Research runner scripts, configs, tests, reports, figures,
-corpus shards and checkpoints are accessed from a checkout or local archive.
+smoke module. A checkout or the local candidate source distribution also
+provides the research runner scripts, configs, tests, reports, derived
+evidence and figures. The historical corpus shards and checkpoints require
+the local research archive.
 [Package metadata](../pyproject.toml)
 
 ## Install or build locally
@@ -37,7 +39,8 @@ dependencies at installation. PyTorch and some optional wheels can be
 large when absent from the local cache.
 
 Run `python -I -m reprocore.smoke_fixed_subspace` with the installed
-environment's Python from any directory. Python's `-I` ignores
+environment's Python from any directory. Use its absolute path when working
+outside the checkout. Python's `-I` ignores
 `PYTHONPATH`, the current directory and user site-packages for this command.
 For source use, `python -m scripts.smoke_fixed_subspace` from the checkout
 root keeps the existing wrapper available. A direct source file invocation
@@ -47,7 +50,7 @@ with `PYTHONPATH` for that form.
 
 ## Dependencies
 
-| Scope | Declared | Task 020 versions |
+| Scope | Declared | Verified environment versions |
 | --- | --- | --- |
 | Python | `>=3.11,<3.13` | 3.12.16 |
 | Runtime | PyTorch `>=2.4,<3` for tensor/model/optimizer code | 2.15.0 |
@@ -58,12 +61,16 @@ with `PYTHONPATH` for that form.
 | `dev` | pytest `>=8,<10` and Ruff `>=0.9,<1` | 9.2.0 and 0.17.6 in development |
 | Build | setuptools `>=69` | 84.2.1 with pip 26.3 |
 
-PyTorch, NumPy and PyYAML were resolved from cached wheels in a new
-environment with system site-packages disabled. The package wheel's
+Task 021 rebuilt the wheel from the inspected source distribution with
+build isolation. PyTorch, NumPy and PyYAML were resolved from cached wheels
+in a separate environment with system site-packages disabled. The package wheel's
 `py3-none-any` tag describes ReproCore's own code. Runtime wheels still
-depend on platform and interpreter availability. The only Task 020
-platform verification is CPU execution on macOS 27.2.1 arm64 (Apple M2).
+depend on platform and interpreter availability. Candidate platform
+verification covers CPU execution on macOS 27.2.1 arm64 (Apple M2).
 Python 3.11, the dependency lower bounds, Windows, Linux, other macOS
-versions, CUDA and MPS are unverified for this candidate. The two
-fixed-subspace prototype classes require dense FP32 CPU parameters.
-[Verification record](task020_release_audit.md)
+versions, CUDA and MPS are unverified for this candidate. The pilot extras
+were exercised in the existing development environment. A fresh offline
+installation of the full pilot extra remains unverified. Both fixed-subspace
+prototypes require dense FP32 CPU parameters.
+[Task 021 verification](task021_release_candidate.md) ·
+[Task 020 installation audit](task020_release_audit.md)

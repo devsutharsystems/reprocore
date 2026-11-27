@@ -8,8 +8,9 @@ The dense FP32 CPU research interfaces in
 | `FixedSubspaceAdamW` | `(r, n)` exponential average of `H` | `(r, n)` exponential average of each squared coordinate |
 | `ColumnIsotropicProjectedAdamW` | `(r, n)` exponential average of `H` | `(n,)` exponential average of the mean squared coordinates per column |
 
-Supply a model, a mapping from trainable parameter names to basis tensors,
-a `TrainingConfig` and a finite nonnegative `tail_scale`. Each selected
+Supply a model, a nonempty mapping from trainable parameter names to basis
+tensors, a `TrainingConfig` and a finite nonnegative `tail_scale` keyword.
+All trainable parameters must be FP32 CPU tensors. Each selected
 parameter is a matrix `W` of shape `(m, n)`. Its basis `U` is a dense
 FP32 CPU tensor of shape `(m, r)`, with `1 <= r <= m` and
 `U.T @ U` equal to the identity to the implementation's numerical
@@ -84,8 +85,9 @@ assert restored.memory() == optimizer.memory()
 
 `memory()` reports backing storage bytes by tensor and parameter path.
 The total includes the cloned bases, selected moment tensors, common
-AdamW moment tensors and step counters. Common AdamW state is allocated
-when its parameters first receive gradients. The accounting covers persistent
+AdamW moment tensors and per-parameter step counters. Selected state is
+allocated on construction. Common AdamW state is allocated when its
+parameters first receive gradients. The accounting covers persistent
 optimizer tensors. Model weights, gradients, activations, temporary
 workspace, allocator overhead and process memory require separate measurements.
 
@@ -95,8 +97,8 @@ variant with the same model parameter partition and order, settings,
 tail scale and exactly matching bases before loading. Restore model state
 separately. The coordinatewise and column-isotropic state formats are
 versioned separately. The [historical snapshot helper](../reprocore/optim/checkpoint.py)
-also checks the run identity, parameter order and SHA-256, uses
-`torch.load(..., weights_only=True, map_location="cpu")`, and restores
-model state and CPU RNG. Use artifacts from trusted sources. Matching
-CPU replay has local evidence. Cross-version checkpoint compatibility
-remains unverified.
+also checks the run identity, parameter order, completed step and SHA-256.
+It uses `torch.load(..., weights_only=True, map_location="cpu")` and restores
+the model and the Python, NumPy and PyTorch CPU RNG states. Use artifacts
+from trusted sources. Matching CPU replay has local evidence. Cross-version
+checkpoint compatibility remains unverified.

@@ -18,8 +18,8 @@ The explicit `PYTHONPATH` makes the source under test visible to test
 subprocesses. An ordinary wheel installation resolves imports through
 its own environment. On a managed macOS sandbox that disallows
 `torch_shm_manager`, the existing single-worker checkpoint test can skip.
-Task 020 ran that specific test separately outside the sandbox.
-[Installation](installation.md) · [Task 020 verification](task020_release_audit.md)
+See the candidate audit for the full suite and separate worker-case records.
+[Installation](installation.md) · [Task 021 verification](task021_release_candidate.md)
 
 ## Level 2 — Synthetic optimizer smoke
 
@@ -40,7 +40,8 @@ Both commands use a small CPU model and literal inputs to check one selected
 weight update, one common AdamW bias update, parameter partition and moment
 shapes. The expected output contains `"status": "ok"`, `"updates": 1` and
 `"optimizer_state_bytes": 52`. The process exits nonzero when a check fails.
-It requires no corpus, checkpoint, model download or external API.
+It requires no corpus, checkpoint, model download or external API. Use the
+installed environment's absolute Python path outside the checkout if needed.
 [CPU optimizer example](optimizer_api.md)
 
 ## Level 3 — Historical research reproduction
@@ -51,25 +52,50 @@ The archive also used pinned WikiText-2 Parquet shards under `data/` and
 warm-start model checkpoints, frozen schedules, calibration manifests,
 basis bundles, raw training/validation records and snapshots under
 `results/`. These paths are **local-only**, including when linked from a
-historical report. The Task 020 checkout had the inputs for read-only
-verification of the Task 018 results. A fresh clone can inspect the
-committed endpoints and recompute paired summaries from them. Rerunning
-the experiments requires the original locked inputs and execution
-environment. [Public evidence guide](evidence/README.md) ·
+historical report. A fresh clone can inspect the committed endpoints and
+recompute paired summaries from them. Rerunning the experiments requires the
+original locked inputs and execution environment. Raw calibration gradients
+and token-level validation logits were unavailable even in the audited local
+archive. [Public evidence guide](evidence/README.md) ·
 [Task 018 configuration](../configs/wikitext2_strong_baselines_v1.json) ·
 [Task 018 local protocol](task018_strong_baselines.md#reproduce-the-local-study)
 
-The read-only checks below ran from the checkout root. The archive
-check needs the historical inputs and the `pilot` extra. It validates
-stored observations and rebuilds the evidence bytes in memory. The
-figure check needs the committed exports and Matplotlib. Exact PNG bytes
-depend on fonts and the renderer. Task 020 performed no official test-set
-evaluation.
+From the checkout root, check the derived exports and figure bytes without
+the historical archive. This checksum check uses only the standard library.
+
+```sh
+.venv/bin/python - <<'PY'
+import hashlib
+import json
+from pathlib import Path
+
+evidence = Path("docs/evidence")
+figures = Path("docs/figures")
+exports = json.loads((evidence / "evidence_provenance.json").read_text())
+manifest = json.loads((figures / "task019_figure_sources.json").read_text())
+expected = {evidence / name: sha for name, sha in exports["data_files_sha256"].items()}
+expected.update({figures / name: row["png_sha256"] for name, row in manifest.items()})
+for path, sha in expected.items():
+    if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+        raise SystemExit(f"SHA-256 mismatch for {path}")
+print(f"Verified {len(expected)} derived exports and figures")
+PY
+```
+
+The figure check also regenerates PNGs in memory from the committed exports.
+It needs Matplotlib. Exact PNG bytes depend on fonts and the renderer.
+
+```sh
+mpldir="$(mktemp -d /tmp/reprocore-mpl.XXXXXX)"
+MPLCONFIGDIR="$mpldir" .venv/bin/python scripts/plot_memory_accuracy_tradeoff.py --check
+```
+
+Where the original archives and `pilot` extra are available, the following
+read-only audit checks stored observations and rebuilds the public evidence
+bytes in memory. It uses the pinned train and validation shards.
 
 ```sh
 PYTHONPATH="$PWD" .venv/bin/python scripts/audit_memory_accuracy_tradeoff.py --check-public
-mpldir="$(mktemp -d /tmp/reprocore-mpl.XXXXXX)"
-MPLCONFIGDIR="$mpldir" .venv/bin/python scripts/plot_memory_accuracy_tradeoff.py --check
 ```
 
 [Research summary](research_summary.md) ·
