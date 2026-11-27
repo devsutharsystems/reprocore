@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "study": "ReproCore Task 016",
+  "interpretation": "Tasks 012–015 motivated this exploratory follow-up. The initializations, calibration plans and continuation schedules are fresh. This is not independent preregistered confirmation.",
+  "git_head": "c52ce4d",
+  "historical_inputs": {
+    "task008_protocol": "7ff9f0699845bca8325b45a017ecf3c427945c1d5a0ac4e1961d681e921edc89",
+    "task008_training_metadata": "6c2175f651f9eb8eab75c0599aba590a6992f2902f370faf8fa2cc8e3e8ad2c5",
+    "task008_dataset_manifest": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652",
+    "full_corpus_manifest": "b5ce51c46f835d360cae74d566c185fa440f990d851826c7f14bb641e8c745da",
+    "task015_summary": "a612dc1fd32cfffbfdad664021623ffb94ad301c75772f47490ea69fbca5966a"
+  },
+  "checkpoints": [
+    {"model": "A", "initialization_seed": 186, "shuffle_seed": 187},
+    {"model": "B", "initialization_seed": 188, "shuffle_seed": 189},
+    {"model": "C", "initialization_seed": 190, "shuffle_seed": 191}
+  ],
+  "warm_start": {
+    "step": 80,
+    "optimizer": "AdamW",
+    "recipe": "Use the complete archived Task 008 experiment config and established trainer, substituting only the initialization and shuffle seeds. Seed Python, NumPy and PyTorch from the initialization seed. Use dedicated CPU DataLoader generators seeded by the shuffle seed with the historical shuffled epoch and resumable batch cursor. Retain both interval checkpoints. Replay steps 41–80 exactly for each model in a separate directory.",
+    "deterministic_algorithms": false
+  },
+  "selection": {
+    "candidate_rank": 8,
+    "rank": 4,
+    "projection_count": 12,
+    "batch_size": 8,
+    "plans": {"A": 222, "B": 223},
+    "procedure": "Use Task 013's article-aware sampler in A then B order. Draw eight windows per gradient from distinct official training articles, excluding prior plan articles and rejecting repeated contexts. One draw and zero retries. Extract both FP32 train gradients once per model and plan; reuse the Task 007 selectors and the Task 012 rank and cutoff rules. Use the canonical bases on both schedules."
+  },
+  "continuation": {
+    "context_length": 64,
+    "batch_size": 8,
+    "tail_scale": 1.0,
+    "training": {
+      "max_steps": 40,
+      "eval_interval": 10,
+      "learning_rate": 0.003,
+      "weight_decay": 0.01,
+      "betas": [0.9, 0.999],
+      "epsilon": 1e-8,
+      "grad_clip_norm": 1.0,
+      "device": "cpu"
+    },
+    "schedules": {"1": 232, "2": 233},
+    "procedure": "Use Task 013's Python RNG sampling without replacement within each schedule, excluding the union of exact calibration window indices. Keep batches in draw order. Fail rather than redraw or admit calibration overlap if the available pool is insufficient.",
+    "evaluation_steps": [0, 10, 20, 30, 40],
+    "validation": "Full token-weighted next-token cross-entropy in nats over all 1860 prepared official validation windows (119040 targets) in fixed order. Official test data remains unopened."
+  },
+  "optimizer": {
+    "name": "ColumnIsotropicProjectedAdamW",
+    "projected_arms": ["reproducibility", "energy_pooled"],
+    "reference": "restarted_adamw",
+    "execution": "Reuse Task 015's unchanged column-isotropic update on the fixed selected matrices. All arms clone step-80 weights and restart optimizer moments and counters. Use FP32 CPU, global gradient clipping, one decoupled decay per parameter and AdamW foreach=False on common parameters. Full AdamW is trained once per model and schedule and shared by the two plans."
+  },
+  "primary": {
+    "endpoint": 40,
+    "delta": "validation_loss(reproducibility) - validation_loss(energy_pooled)",
+    "aggregation": "Require all four valid matched pairs for each seed, then weight the three seeds equally and report their sample SD. If any pair is missing, the full-cohort result is unavailable; report seed means where complete and separate available-case means over valid pairs within each seed, then average represented seeds equally. Count signs including exact ties and missing results. No inferential tests.",
+    "interpretation": "A negative complete-cohort mean replicates the average direction descriptively. Report separately whether each seed and each block agree in sign. A missing cohort estimate is inconclusive."
+  },
+  "invalid_policy": {
+    "preflight": "Stop before comparison if checkpoint generation or replay fails, source or corpus identity differs, model architecture differs, or a required global input or profile is incomplete. Preserve partial artifacts and the phase failure. No substitutions.",
+    "calibration": "Record rank failures, ambiguous cutoffs, nonfinite gradients and invalid plans. Mark dependent projected arms blocked and retain unaffected arms, including full AdamW; never redraw.",
+    "arms": "Reject nonfinite losses, gradients, model parameters or moments, mismatched state budgets, partition or state schemas, incomplete schedules and replay failures. Preserve attempts and partial rows, and continue independent cases within resource limits. Matched fairness discrepancies invalidate that pair. Interruption or resource exhaustion leaves remaining runs explicitly blocked."
+  },
+  "expected_state_bytes": {
+    "reproducibility": 209088,
+    "energy_pooled": 209088,
+    "restarted_adamw": 701072
+  },
+  "memory": "Inspect unique owned tensor storage at initialization, after step 1 and at the endpoint, retaining shapes, dtypes and component bytes for selected moments and counters, bases, and ordinary AdamW moments and counters. Verify identical projected schemas at all three points. Model parameter storage is measured separately. RSS is cumulative process peak, and optimizer tensor storage excludes transient allocations and Python overhead.",
+  "runtime": {
+    "threads": 2,
+    "interop_threads": 1,
+    "python_major_minor": [3, 12],
+    "torch_version": "2.15.0",
+    "cpu_rng_seed": 0,
+    "warm_profile_steps": 2,
+    "profile_steps": 2,
+    "max_process_peak_rss_bytes": 2147483648,
+    "max_estimated_wall_seconds_per_phase": 600,
+    "max_artifact_bytes": 134217728,
+    "replay_interruption_step": 20,
+    "replay_block": {"initialization_seed": 186, "plan": "A", "schedule": "1"},
+    "execution": "CPU only. All model training and optimizer continuations run sequentially. Profile a two-update warm start before the cohort and a two-update matched projected block plus full AdamW after input lock. Profile the replay block if its calibration is valid, otherwise take the first valid frozen block in design order. Check estimates before full runs; check resource ceilings between arms. Profile and replay updates are diagnostics outside the 30-run grid."
+  }
+}
