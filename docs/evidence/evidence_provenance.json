@@ -1,0 +1,139 @@
+{
+  "advancement_gates_passed": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    false
+  ],
+  "archive": "results/task018_strong_baselines",
+  "data_files_sha256": {
+    "optimizer_memory_comparison.csv": "e6c428f3d007c2b321240d9f921e0d580ddb0b07aefd30c2971b61f421a63259",
+    "task018_compute.csv": "417e6d4edf4f50587c6585bdb72ebe48958e20cd0b525327a0dcf0af14bafcf8",
+    "task018_compute_context.json": "bdd1a8b2876acde53200f40303720fb9f08eaa872e4beb00ed1ab4f59304026a",
+    "task018_loss_summary.csv": "1c9901ec8591ec072aa03a96c8e77a8408ac390ebe0425335ac76492fd8cfa0b",
+    "task018_matched_deltas.csv": "867ad4d6836be3663b6bf85d0bd84e7636c39f68bfa293eb773e1ced0fae0ccf",
+    "task018_pareto_step80.csv": "628dcc43bc3ef107a4c5d9585daff6ce956e4f37648e8a6d42bd76ba80cb1722",
+    "task018_unique_runs.csv": "a04bab63464eb0e8fc10dabe6d05963e47a3d0034d9317a825ea6a690cff9c64"
+  },
+  "endpoints": {
+    "primary": 80,
+    "secondary": 40
+  },
+  "formulas_and_scope": {
+    "optimizer_memory_comparison.csv": "Sum backing tensor storage once by optimizer role. Combine with separate parameter bytes; tied model storage counted once. Percent reduction is 100*(AdamW-metric)/AdamW.",
+    "task018_compute.csv": "Sum timing fields over unique runs. Per-update rows divide by total original updates. Calibration totals sum distinct jobs; execution fields are recorded process-level measurements.",
+    "task018_compute_context.json": "Difference in per-update forward/backward + clipping + optimizer-call time. Net seconds saved at T is T*(comparator-repro) minus incremental setup. A positive setup with nonpositive saving has no finite break-even. RSS is process-wide.",
+    "task018_loss_summary.csv": "Mean paired deltas over plans within seed, then mean and sample SD over seeds. Plan means weight seeds equally. Counts and extrema use matched blocks.",
+    "task018_matched_deltas.csv": "Repro loss minus comparator loss within seed, plan and step. Random average is the mean of R1 and R2 losses within the same seed.",
+    "task018_pareto_step80.csv": "Both loss and bytes minimized, with at least one strict improvement. Draws are averaged separately for each random mode within seed. Aggregate loss averages plans within seed then seeds.",
+    "task018_unique_runs.csv": "Recorded validation loss is token-weighted cross-entropy per target token."
+  },
+  "logical_run_references": 72,
+  "plans": [
+    "A",
+    "B"
+  ],
+  "protocol_sha256": "c2e7a0bd840e0c9995759f21096a2b3c2f1c9e42c424f8a846f9d38fa1bbdd24",
+  "replay_records_exact": 6,
+  "reviewed_post_freeze_source_changes": [
+    "reprocore/optim/strong_baselines_plots.py"
+  ],
+  "seed_count": 3,
+  "source_fingerprint_count": 79,
+  "sources": {
+    "basis_manifest.json": {
+      "matched_expected_sha256": true,
+      "sha256": "f7e8f63b1a424bb4057358f49970ae467e83969f81b5782cf913360c286da8d6"
+    },
+    "calibration_A.json": {
+      "matched_expected_sha256": true,
+      "sha256": "492fc91d2b4cd1084df5359642abb54378bf5ed5046f834849bf6d22ca099dc6"
+    },
+    "calibration_B.json": {
+      "matched_expected_sha256": true,
+      "sha256": "91a1e9a53b5c2702aed0dd2f1b218e7cc3c701cc4cddc55565e579888deb1fe9"
+    },
+    "dataset_manifest.json": {
+      "matched_expected_sha256": true,
+      "sha256": "cc3283427e43887d3bf4bafc8cb3aefcdc14bf9f43a2c73799f73dd2ac299652"
+    },
+    "design.json": {
+      "matched_expected_sha256": true,
+      "sha256": "a00d2c2e61581e6cc0c29aca61c7687063dcf7d1160388349970b22551af7b62"
+    },
+    "execution.json": {
+      "matched_expected_sha256": false,
+      "sha256": "c7cbfb8ec7aff65af02693bc03058766ac6129f1f53a890563c025e4ee6e5960"
+    },
+    "figure_review/verification.json": {
+      "matched_expected_sha256": false,
+      "sha256": "38ab77021d967b18db7e2bf2350c9b7029deb3ef0ea341d367b38aecf0172629"
+    },
+    "model_provenance.json": {
+      "matched_expected_sha256": true,
+      "sha256": "4a82a6a93da7d97b729cbd5a1f89cb40a00cb819d2059584b3b18e29b2b3701f"
+    },
+    "profile.json": {
+      "matched_expected_sha256": true,
+      "sha256": "c05483e18e02b33ddfdc527ab3f6b262bd1f825d0b6d1e9288f10da755d60379"
+    },
+    "protocol.json": {
+      "matched_expected_sha256": true,
+      "sha256": "c2e7a0bd840e0c9995759f21096a2b3c2f1c9e42c424f8a846f9d38fa1bbdd24"
+    },
+    "run/compute.json": {
+      "matched_expected_sha256": false,
+      "sha256": "68a085a1aaf076940b36bee935b2054fb52170ce70e83b4a0581b2f4ee5f433d"
+    },
+    "run/failure_audit.json": {
+      "matched_expected_sha256": false,
+      "sha256": "0adb8c07326a8b50619af4fea457446726716ac6286175cd8e2a0c1e85cdeb01"
+    },
+    "run/raw_results.json": {
+      "matched_expected_sha256": true,
+      "sha256": "540d5d88a19af1d46c33f0ad12df6c7f8e7383801afdf96d0fe4783f65fbe393"
+    },
+    "run/replay.json": {
+      "matched_expected_sha256": false,
+      "sha256": "49a502b2bbf8605d96762d5149d2d5223752bfc3ece9853bfba9264a823e57f8"
+    },
+    "run/runtime.json": {
+      "matched_expected_sha256": false,
+      "sha256": "e6097b6f7f831d0c506655fa017eaaf8a833b4245839bc126b236e7ce9e19328"
+    },
+    "run/state_tensors.csv": {
+      "matched_expected_sha256": false,
+      "sha256": "202e1c7849c5ed7c748350cd0437e55bfe31def0229a93b84bd5b0969574c6a7"
+    },
+    "run/summary.json": {
+      "matched_expected_sha256": true,
+      "sha256": "61d544396ed243fbf73c31906c1f6412e51de074bf8e900a182483bd63a12c5e"
+    },
+    "run/training.csv": {
+      "matched_expected_sha256": false,
+      "sha256": "7d762d76f4d2db5bec5ccf7c0c5e9af30fc13c030d486e5009f6728c15bc589b"
+    },
+    "run/validation.csv": {
+      "matched_expected_sha256": false,
+      "sha256": "fa90a4e7ea8cc959c1169e7e6f9b2767d4e42c8a3b65b991cc27cbea75d42765"
+    },
+    "schedule_234.json": {
+      "matched_expected_sha256": true,
+      "sha256": "2b51421962e4bddb20d9b2441d8a83b58da072c72c3136aa2229559beca1c610"
+    },
+    "tokenizer_provenance.json": {
+      "matched_expected_sha256": true,
+      "sha256": "da9d8106535ea4364659c689f63cd70c8f6d0a0ce6d2dc05e0e513a0614c89c1"
+    }
+  },
+  "starting_git_revision_at_freeze": "6721a636a6c907159f0d607440477dc84d13e534",
+  "unique_runs": 48,
+  "versioned_config": {
+    "configs/wikitext2_strong_baselines_v1.json": {
+      "matched_expected_sha256": true,
+      "sha256": "5a29fdeaaf37def1e5590df7b507291292cc04fcbd3eec8223783eb5048c2498"
+    }
+  }
+}

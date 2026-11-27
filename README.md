@@ -1,5 +1,39 @@
 # ReproCore
 
+ReproCore is a research prototype for allocating adaptive optimizer state to
+fixed gradient subspaces. In a short CPU WikiText-2 continuation study,
+projected adaptive updates used **70.18% fewer persistent optimizer tensor
+bytes** than full AdamW. Reproducibility selection had lower mean validation
+loss than state-matched pooled and random alternatives. Restarted full AdamW
+finished **0.063951 nats/token lower** than reproducibility on average and had
+lower recorded update compute. The measurements apply to one small model
+architecture and three warm-start initializations.
+[Research summary](docs/research_summary.md) ·
+[Public evidence](docs/evidence/README.md) ·
+[Tradeoff and release audit](docs/task019_tradeoff_and_release_readiness.md)
+
+## Install and verify on CPU
+
+From a source checkout, use a Python 3.12 virtual environment. The package
+declares Python `>=3.11,<3.13` and PyTorch `>=2.4,<3`. This audit used
+Python 3.12.16 and PyTorch 2.15.0 on Apple M2. The fixed-subspace optimizer
+expects dense FP32 CPU tensors.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+PYTHONPATH="$PWD" .venv/bin/python -m pytest -q
+PYTHONPATH="$PWD" .venv/bin/python scripts/smoke_fixed_subspace.py
+```
+
+The synthetic optimizer smoke applies one update with provided gradients and
+checks both the projected and common AdamW paths. It needs no corpus download.
+Use `-e '.[dev,pilot]'` when installing for WikiText-2 loading or figure
+regeneration. The direct script commands set `PYTHONPATH` so the modules
+resolve from the checkout. The historical commands below document older experiments. Some
+require ignored checkpoints, corpus shards, and frozen inputs that are
+absent from a fresh clone. [Reproduction levels and historical inputs](docs/task019_tradeoff_and_release_readiness.md#reproduction-levels)
+
 ## Development data pipeline
 
 `ByteTokenizer` encodes UTF-8 bytes as IDs 0–255 and reserves ID 256 for
@@ -56,7 +90,7 @@ From the repository root, with the project installed in the virtual environment,
 run the tiny byte-tokenized experiment with its inline synthetic documents.
 
 ```bash
-.venv/bin/python scripts/train.py --config configs/adamw_tiny.yaml --output-dir results/adamw_tiny
+PYTHONPATH="$PWD" .venv/bin/python scripts/train.py --config configs/adamw_tiny.yaml --output-dir results/adamw_tiny
 ```
 
 The YAML sets the model, data split, batch size, AdamW hyperparameters, and
@@ -107,8 +141,8 @@ normal validation and console logging intervals. To resume, point `--resume`
 at the checkpoint and use the same run directory.
 
 ```bash
-.venv/bin/python scripts/train.py --config configs/adamw_tiny.yaml --output-dir results/example --stop-after 7
-.venv/bin/python scripts/train.py --config configs/adamw_tiny.yaml --output-dir results/example --resume results/example/checkpoints/step-00000007.pt
+PYTHONPATH="$PWD" .venv/bin/python scripts/train.py --config configs/adamw_tiny.yaml --output-dir results/example --stop-after 7
+PYTHONPATH="$PWD" .venv/bin/python scripts/train.py --config configs/adamw_tiny.yaml --output-dir results/example --resume results/example/checkpoints/step-00000007.pt
 ```
 
 `training.resume_checkpoint` is the YAML equivalent of `--resume`. Relative
@@ -158,7 +192,7 @@ Run a small FP32 CPU analysis on the synthetic train split. The analysis
 reconstructs the split from the YAML and samples the dataset directly.
 
 ```bash
-.venv/bin/python scripts/analyze_gradients.py --config configs/adamw_tiny.yaml \
+PYTHONPATH="$PWD" .venv/bin/python scripts/analyze_gradients.py --config configs/adamw_tiny.yaml \
   --output results/gradient_sanity/task005.json --rank 2 --pairs 4 --batch-size 2 \
   --sampling-seed 19 --null-seed 23 --null-draws 1024
 ```
@@ -229,10 +263,10 @@ mkdir -p data/wikitext-2-raw-v1
 curl -fLSs --output-dir data/wikitext-2-raw-v1 --remote-name-all \
   'https://huggingface.co/datasets/Salesforce/wikitext/resolve/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/{train,validation,test}-00000-of-00001.parquet'
 
-.venv/bin/python scripts/run_wikitext_pilot.py \
+PYTHONPATH="$PWD" .venv/bin/python scripts/run_wikitext_pilot.py \
   --config configs/wikitext2_pilot.yaml --corpus-dir data/wikitext-2-raw-v1 \
   --output-dir results/wikitext2_profile --profile
-.venv/bin/python scripts/run_wikitext_pilot.py \
+PYTHONPATH="$PWD" .venv/bin/python scripts/run_wikitext_pilot.py \
   --config configs/wikitext2_pilot.yaml --corpus-dir data/wikitext-2-raw-v1 \
   --output-dir results/wikitext2_pilot
 ```
@@ -298,12 +332,12 @@ projection matrices, and 32 random draws per observation. The runner uses CPU
 with two intra-op threads and one inter-op thread by default.
 
 ```bash
-.venv/bin/python scripts/run_predictive_pilot.py \
+PYTHONPATH="$PWD" .venv/bin/python scripts/run_predictive_pilot.py \
   --config configs/wikitext2_predictive.yaml --corpus-dir data/wikitext-2-raw-v1 \
   --checkpoint-dir results/task006_final/training/checkpoints \
   --output-dir results/task007_profile --profile
 
-.venv/bin/python scripts/run_predictive_pilot.py \
+PYTHONPATH="$PWD" .venv/bin/python scripts/run_predictive_pilot.py \
   --config configs/wikitext2_predictive.yaml --corpus-dir data/wikitext-2-raw-v1 \
   --checkpoint-dir results/task006_final/training/checkpoints \
   --output-dir results/task007_predictive
@@ -396,7 +430,7 @@ The original average-gradient tables retain their original cohort. All summaries
 are descriptive and use the original validation triplets.
 
 ```bash
-.venv/bin/python scripts/run_predictive_pilot.py \
+PYTHONPATH="$PWD" .venv/bin/python scripts/run_predictive_pilot.py \
   --config configs/wikitext2_predictive.yaml --corpus-dir data/wikitext-2-raw-v1 \
   --checkpoint-dir results/task006_final/training/checkpoints \
   --sampling-plan results/task007_predictive/sampling_plan.json \

@@ -1,0 +1,38 @@
+{
+  "break_even": {
+    "adamw": {
+      "break_even_updates": null,
+      "comparator_minus_repro_seconds_per_update": -0.0003416293000479218,
+      "incremental_setup_seconds": 0.040108340333366264,
+      "net_seconds_saved_at_horizon": -0.06743868433720002
+    },
+    "energy_pooled": {
+      "break_even_updates": null,
+      "comparator_minus_repro_seconds_per_update": -0.0001021907290881547,
+      "incremental_setup_seconds": 0.0,
+      "net_seconds_saved_at_horizon": -0.008175258327052376
+    },
+    "random_average": {
+      "break_even_updates": null,
+      "comparator_minus_repro_seconds_per_update": -7.383626037456726e-05,
+      "incremental_setup_seconds": 0.0380237776668461,
+      "net_seconds_saved_at_horizon": -0.04393067849681148
+    }
+  },
+  "process_peak_rss_bytes": 364822528,
+  "process_peak_rss_bytes_through_measurement": 364822528,
+  "standalone_random_setup_seconds_per_draw": 0.0020845626665201658,
+  "standalone_repro_setup_seconds_conservative": 0.040108340333366264,
+  "synthetic_preflight_estimated_wall_seconds": 292.6538512673916,
+  "unavailable": {
+    "activation_storage_bytes": null,
+    "archived_replay_generated_final_snapshot": null,
+    "full_gradient_calibration_tensors": null,
+    "isolated_method_peak_rss_bytes": null,
+    "matched_time_to_target_seconds": null,
+    "optimizer_workspace_bytes": null,
+    "standalone_selector_only_svd_or_basis_time_seconds": null,
+    "temporary_gradient_storage_bytes": null,
+    "token_level_validation_logits": null
+  }
+}

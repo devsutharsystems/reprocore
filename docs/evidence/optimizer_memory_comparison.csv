@@ -1,0 +1,5 @@
+mode,selected_first_moment_bytes,selected_second_moment_bytes,selected_step_counter_bytes,selected_other_bytes,common_first_moment_bytes,common_second_moment_bytes,common_step_counter_bytes,common_other_bytes,fixed_basis_bytes,common_adamw_bytes,optimizer_state_bytes,model_parameter_bytes,combined_bytes,optimizer_state_reduction_pct_vs_adamw,combined_reduction_pct_vs_adamw
+adamw,262144,262144,48,0,88320,88320,96,0,0,176736,701072,350464,1051536,0.0,0.0
+adaptive,14336,3584,96,0,88320,88320,96,0,14336,176736,209088,350464,559552,70.1759591026314,46.787176092877466
+tail_only,0,0,0,0,88320,88320,96,0,14336,176736,191072,350464,541536,72.74573795558801,48.500479298854245
+first_order,0,0,0,0,88320,88320,96,0,0,176736,176736,350464,527200,74.79060638564941,49.86381826204714

@@ -1,0 +1,33 @@
+{
+  "task019_compute.png": {
+    "data_sha256": {
+      "task018_compute.csv": "417e6d4edf4f50587c6585bdb72ebe48958e20cd0b525327a0dcf0af14bafcf8"
+    },
+    "png_sha256": "10d765478ee88507a123ec9db3556e127fff272f73b80a251d3c6082b2211e7d"
+  },
+  "task019_matched_step80.png": {
+    "data_sha256": {
+      "task018_pareto_step80.csv": "628dcc43bc3ef107a4c5d9585daff6ce956e4f37648e8a6d42bd76ba80cb1722"
+    },
+    "png_sha256": "8fdcb1ab5687fb08b55f340e83fbf3881e8f52ab72bacde876d284452058eb51"
+  },
+  "task019_memory_loss_frontier.png": {
+    "data_sha256": {
+      "task018_pareto_step80.csv": "628dcc43bc3ef107a4c5d9585daff6ce956e4f37648e8a6d42bd76ba80cb1722"
+    },
+    "png_sha256": "ea8bb1b584864878f038ad5d5de145acedc8b438b6f3a0ed8241bec769798825"
+  },
+  "task019_optimizer_state.png": {
+    "data_sha256": {
+      "optimizer_memory_comparison.csv": "e6c428f3d007c2b321240d9f921e0d580ddb0b07aefd30c2971b61f421a63259"
+    },
+    "png_sha256": "fb919d811df78daf7dff2e632cb0e77048303ec3309008825ebcda6d2deee16b"
+  },
+  "task019_paired_endpoints.png": {
+    "data_sha256": {
+      "task018_loss_summary.csv": "1c9901ec8591ec072aa03a96c8e77a8408ac390ebe0425335ac76492fd8cfa0b",
+      "task018_matched_deltas.csv": "867ad4d6836be3663b6bf85d0bd84e7636c39f68bfa293eb773e1ced0fae0ccf"
+    },
+    "png_sha256": "d208ed0a2b13c041aa0078dc4b83c5a5ddfe497cd1bbcc09319f12d53d5f9f91"
+  }
+}
