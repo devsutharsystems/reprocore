@@ -1,7 +1,11 @@
 # ReproCore
 
-ReproCore is a research prototype for allocating adaptive optimizer state to
-fixed gradient subspaces. In a short CPU WikiText-2 continuation study,
+ReproCore studies recurrent gradient directions and implements two CPU
+fixed-subspace optimizer prototypes. The basis and selected rank stay fixed
+during training. Dynamic optimizer-state allocation, basis refresh and state
+transport remain research proposals.
+
+In a short CPU WikiText-2 continuation study,
 projected adaptive updates used **70.18% fewer persistent optimizer tensor
 bytes** than full AdamW. Reproducibility selection had lower mean validation
 loss than state-matched pooled and random alternatives. Restarted full AdamW
@@ -10,29 +14,38 @@ lower recorded update compute. The measurements apply to one small model
 architecture and three warm-start initializations.
 [Research summary](docs/research_summary.md) ·
 [Public evidence](docs/evidence/README.md) ·
-[Tradeoff and release audit](docs/task019_tradeoff_and_release_readiness.md)
+[Task 019 tradeoff report](docs/task019_tradeoff_and_release_readiness.md)
 
 ## Install and verify on CPU
 
-From a source checkout, use a Python 3.12 virtual environment. The package
-declares Python `>=3.11,<3.13` and PyTorch `>=2.4,<3`. This audit used
-Python 3.12.16 and PyTorch 2.15.0 on Apple M2. The fixed-subspace optimizer
-expects dense FP32 CPU tensors.
+From the checkout root, use a new Python 3.12 virtual environment. Installation
+uses your configured package source for any missing dependencies. The smoke
+uses one deterministic synthetic update and needs only the installed package
+and its runtime dependencies.
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install -e '.[dev]'
-PYTHONPATH="$PWD" .venv/bin/python -m pytest -q
-PYTHONPATH="$PWD" .venv/bin/python scripts/smoke_fixed_subspace.py
+.venv/bin/python -m pip install .
+.venv/bin/python -I -m reprocore.smoke_fixed_subspace
 ```
 
-The synthetic optimizer smoke applies one update with provided gradients and
-checks both the projected and common AdamW paths. It needs no corpus download.
-Use `-e '.[dev,pilot]'` when installing for WikiText-2 loading or figure
-regeneration. The direct script commands set `PYTHONPATH` so the modules
-resolve from the checkout. The historical commands below document older experiments. Some
-require ignored checkpoints, corpus shards, and frozen inputs that are
-absent from a fresh clone. [Reproduction levels and historical inputs](docs/task019_tradeoff_and_release_readiness.md#reproduction-levels)
+Expected smoke output is `{"device": "cpu", "optimizer_state_bytes": 52, "updates": 1, "status": "ok"}`.
+The verified combination is Python 3.12.16 and PyTorch 2.15.0 on macOS arm64
+(Apple M2). The fixed-subspace optimizers use dense FP32 CPU tensors.
+
+- [Installation, dependencies and tested compatibility](docs/installation.md)
+- [Fixed-subspace optimizer API and CPU example](docs/optimizer_api.md)
+- [Unit verification, synthetic smoke and historical reproduction](docs/reproducibility.md)
+- [Task 020 release checklist and owner decisions](docs/task020_release_audit.md)
+- [Dataset and dependency attribution](docs/attribution.md)
+
+## Development and historical commands
+
+The sections below record repository workflows and the original commands
+for Tasks 001–011. Paths under `data/` and `results/` are **local-only**
+inputs or outputs. Later reports keep their original artifact references
+with the same convention. See the reproducibility guide before attempting
+research commands.
 
 ## Development data pipeline
 

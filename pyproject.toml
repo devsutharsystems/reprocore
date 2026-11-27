@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reprocore"
 version = "0.1.0"
-description = "Reproducibility-aware optimizer-state allocation for language models"
+description = "Fixed-subspace optimizer prototypes and gradient reproducibility studies"
+readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "numpy>=1.26,<3",
@@ -23,8 +24,12 @@ pilot = [
     "matplotlib>=3.9,<4",
 ]
 
+[tool.setuptools]
+include-package-data = false
+
 [tool.setuptools.packages.find]
 include = ["reprocore*"]
+namespaces = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

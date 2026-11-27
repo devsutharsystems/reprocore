@@ -16,4 +16,5 @@ wandb/
 *.pth
 *.ckpt
 *.egg-info/
-*.egg-info/
+/build/
+/dist/
