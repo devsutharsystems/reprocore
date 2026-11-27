@@ -134,6 +134,7 @@ Audit log names in this table refer to the **local-only** directory
    against the resulting tree. Record artifact SHA-256 values and retain
    the verification results for owner review before publication.
 
-Task 020 leaves `main` at `50fedd5` with unstaged release-audit changes.
-No experiment or official test-set evaluation was run. No commit, push,
-tag or publication occurred.
+Task 020 verification ended at `50fedd5` with unstaged release-audit changes.
+Those changes were subsequently committed at `c1396b1`.
+During verification, no experiment or official test-set evaluation was run,
+and no commit, push, tag or publication occurred.

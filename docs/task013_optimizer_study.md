@@ -1,5 +1,8 @@
 # Task 013 · Multi-seed fixed-subspace optimizer evaluation
 
+Paths marked **local-only** refer to the original experiment archive. The
+public release excludes the original experiment data.
+
 The reproducibility-selected optimizer finished **0.004681 nats/token lower on the equal-seed mean** at step 40. The sample SD across the three seed means was **0.005891**. Reproducibility won seven of twelve matched blocks and had lower seed means for two of the three warm starts. This repeats the aggregate direction of Task 012's single-run difference of −0.009780, with a smaller advantage and outcomes that vary by seed, calibration plan, and schedule.
 
 | Initialization / shuffle | Mean Δ | Reproducibility wins | Pooled-energy wins |
@@ -10,7 +13,7 @@ The reproducibility-selected optimizer finished **0.004681 nats/token lower on t
 
 Δ is reproducibility minus pooled energy. For seed 180, switching from plan A to B reversed the winner under both schedules. For seed 184, switching schedules reversed the winner under plan A. The three initializations are the independent units. Plans and schedules repeat within each unit. Task 012 informed the design, which reuses its seed-180 checkpoint and plan-A windows. The short warm-start horizon and bounded corpus support an exploratory comparison at this state budget.
 
-[Full scientific report with all 12 block losses and five plots](../results/task013_optimizer_study/run/report.md) · [Aggregate and seed summaries](../results/task013_optimizer_study/run/summary.json) · [Raw runs and basis provenance](../results/task013_optimizer_study/run/raw_results.json)
+Full scientific report with all 12 block losses and five plots (local-only, `../results/task013_optimizer_study/run/report.md`) · Aggregate and seed summaries (local-only, `../results/task013_optimizer_study/run/summary.json`) · Raw runs and basis provenance (local-only, `../results/task013_optimizer_study/run/raw_results.json`)
 
 ## Frozen design and run
 
@@ -18,7 +21,7 @@ Each historical step-80 model crossed calibration plans A and B (seeds 220 and 2
 
 The 30 unique runs include 24 projected runs and six restarted full AdamW references, each shared across its two plans. Every arm loaded verified Task 008 weights and started with fresh optimizer state. Validation covered all 119,040 target tokens in the prepared official partition at updates 0, 10, 20, 30, and 40. The runner opened cached train and validation shards. All calibrations, runs, and pairs were valid. All three optimizer arms in seed 180, A/1 replayed exactly from step 20 to 40. A separate archive audit verified all 30 final snapshot hashes, tensor hashes, basis hashes, counters, and state storage.
 
-[Frozen protocol](../results/task013_optimizer_study/protocol.json) · [Protocol SHA-256](../results/task013_optimizer_study/protocol.sha256) · [Checkpoint verification](../results/task013_optimizer_study/checkpoint_verification.json) · [Dataset manifest](../results/task013_optimizer_study/dataset_manifest.json) · [Crossed design](../results/task013_optimizer_study/design.json) · [Archive verification](../results/task013_optimizer_study/archive_verification.json)
+Frozen protocol (local-only, `../results/task013_optimizer_study/protocol.json`) · Protocol SHA-256 (local-only, `../results/task013_optimizer_study/protocol.sha256`) · Checkpoint verification (local-only, `../results/task013_optimizer_study/checkpoint_verification.json`) · Dataset manifest (local-only, `../results/task013_optimizer_study/dataset_manifest.json`) · Crossed design (local-only, `../results/task013_optimizer_study/design.json`) · Archive verification (local-only, `../results/task013_optimizer_study/archive_verification.json`)
 
 ## Memory and elapsed time
 
@@ -28,14 +31,14 @@ The full phase took 155.267 seconds wall time and peaked at 303.3 MiB process RS
 
 The first feasibility profile completed and replayed exactly, but its artifact forecast was 82,492,307 bytes against the frozen 67,108,864-byte cap. The estimator multiplied entire fixed-size state-schema records by the update-count ratio. The correction counts fixed metadata separately and scales only variable metric rows. The corrected forecast was 45,804,856 bytes, with 101.949 seconds projected and 309.0 MiB measured peak RSS. The cap, scientific settings, and all input artifact hashes carried forward. The profiles have identical numerical metrics and final model hashes. The first protocol and outputs are preserved.
 
-[Run timing and RSS](../results/task013_optimizer_study/run/runtime.json) · [Calibration timing](../results/task013_optimizer_study/run/calibration_runtime.csv) · [State accounting](../results/task013_optimizer_study/run/state_memory.csv) · [First profile](../results/task013_optimizer_study/first_profile/profile/runtime.json) · [Corrected profile](../results/task013_optimizer_study/profile/runtime.json)
+Run timing and RSS (local-only, `../results/task013_optimizer_study/run/runtime.json`) · Calibration timing (local-only, `../results/task013_optimizer_study/run/calibration_runtime.csv`) · State accounting (local-only, `../results/task013_optimizer_study/run/state_memory.csv`) · First profile (local-only, `../results/task013_optimizer_study/first_profile/profile/runtime.json`) · Corrected profile (local-only, `../results/task013_optimizer_study/profile/runtime.json`)
 
 ## Implementation and verification
 
 - [Versioned study protocol](../configs/wikitext2_optimizer_study_v1.json) and [CLI](../scripts/run_optimizer_study.py).
 - [Study runner](../reprocore/optim/optimizer_study.py) and [aggregation, export and plotting](../reprocore/optim/optimizer_study_report.py).
 - [Task 012 pilot adapter](../reprocore/optim/pilot.py) adds an opt-in strict gradient check and a training-row callback. The optimizer equations, selector, and checkpoint implementation are reused.
-- [Synthetic tests](../tests/test_optimizer_study.py) and [execution and verification log](../results/task013_optimizer_study/execution_log.json).
+- [Synthetic tests](../tests/test_optimizer_study.py) and execution and verification log (local-only, `../results/task013_optimizer_study/execution_log.json`).
 
 The CLI writes to a fresh ignored directory. A full run requires a successful profile with the same frozen inputs and source hashes. For a fresh reproduction, use a new `--output-dir` consistently for all three phases.
 

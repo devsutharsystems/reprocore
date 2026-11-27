@@ -1,13 +1,16 @@
 # Task 012 · Fixed-subspace optimizer pilot
 
+Paths marked **local-only** refer to the original experiment archive. The
+public release excludes the original experiment data.
+
 In one warm-started CPU run, the reproducibility-selected and pooled-energy-selected
 optimizers finished at **2.801799** and **2.811579** validation nats/token,
 respectively, a paired difference of **−0.009780**. Both used **219,840 bytes** of
 persistent optimizer tensor storage. Restarted full AdamW reached **2.756677**
 with **701,072 bytes** of optimizer storage. These are descriptive results for
 one training seed, calibration plan, and continuation schedule.
-[Raw results](../results/task012_fixed_subspace/run/raw_results.json) ·
-[Comparison summary](../results/task012_fixed_subspace/run/summary.json)
+Raw results (local-only, `../results/task012_fixed_subspace/run/raw_results.json`) ·
+Comparison summary (local-only, `../results/task012_fixed_subspace/run/summary.json`)
 
 ## Update and parameter partition
 
@@ -59,8 +62,8 @@ corpus manifest, with corpus fingerprint
 The Task 008 preprocessing limits of 64 articles and 2,048 bytes per article were
 retained. The run opened the train and validation shards. The test shard stayed
 unopened.
-[Initial checkpoint provenance](../results/task012_fixed_subspace/run/initial_model_provenance.json) ·
-[Dataset manifest](../results/task012_fixed_subspace/run/dataset_manifest.json)
+Initial checkpoint provenance (local-only, `../results/task012_fixed_subspace/run/initial_model_provenance.json`) ·
+Dataset manifest (local-only, `../results/task012_fixed_subspace/run/dataset_manifest.json`)
 
 Calibration seed 220 sampled 16 distinct training articles, then one 64-token
 window with shifted targets per article. A and B each used eight windows and
@@ -74,8 +77,8 @@ for every matrix and stops the configuration on failure. Per-matrix gradient and
 basis hashes, diagnostics and the source-window identifiers are saved. The
 calibration plan SHA-256 is
 `fc562bd28f5691aa597c9a241165afc9f0019800d90886253d368c544e08875f`.
-[Calibration plan](../results/task012_fixed_subspace/run/calibration_plan.json) ·
-[Basis provenance](../results/task012_fixed_subspace/run/basis_provenance.json)
+Calibration plan (local-only, `../results/task012_fixed_subspace/run/calibration_plan.json`) ·
+Basis provenance (local-only, `../results/task012_fixed_subspace/run/basis_provenance.json`)
 
 Continuation seed 221 sampled 320 windows without replacement from the 1,984
 training windows, excluding the exact A/B indices. All three arms consumed this
@@ -92,7 +95,7 @@ moments, the newly seeded window order, 40 continuation steps, validation every
 Validation covers all 1,860 windows in the prepared official validation split
 and weights the mean by all 119,040 target tokens per evaluation.
 [Versioned config](../configs/wikitext2_fixed_subspace_v1.json) ·
-[Continuation schedule](../results/task012_fixed_subspace/run/continuation_schedule.json)
+Continuation schedule (local-only, `../results/task012_fixed_subspace/run/continuation_schedule.json`)
 
 ## Loss and update measurements
 
@@ -114,9 +117,9 @@ ten-minibatch blocks before their respective updates.
 The global clip activated once for the full reference and zero times for each
 projected arm. Update norms include decay. The full reference's final validation
 loss was 0.045122 below the reproducibility arm and 0.054902 below pooled energy.
-[Training metrics](../results/task012_fixed_subspace/run/training.csv) ·
-[Validation metrics](../results/task012_fixed_subspace/run/validation.csv) ·
-[Loss plot](../results/task012_fixed_subspace/run/plots/loss_trajectories.png)
+Training metrics (local-only, `../results/task012_fixed_subspace/run/training.csv`) ·
+Validation metrics (local-only, `../results/task012_fixed_subspace/run/validation.csv`) ·
+Loss plot (local-only, `../results/task012_fixed_subspace/run/plots/loss_trajectories.png`)
 
 ## Actual optimizer storage and runtime
 
@@ -138,8 +141,8 @@ reference's state allocate lazily on the first update. Each selected matrix's
 states have shapes $m\times r$ and two $r\times n$ moments. Storage totals cover
 the optimizer tensors and exclude Python object overhead, transient full-size
 gradients and products, temporary diagnostic parameter clones, and model weights.
-[State memory CSV](../results/task012_fixed_subspace/run/state_memory.csv) ·
-[Memory plot](../results/task012_fixed_subspace/run/plots/optimizer_memory.png)
+State memory CSV (local-only, `../results/task012_fixed_subspace/run/state_memory.csv`) ·
+Memory plot (local-only, `../results/task012_fixed_subspace/run/plots/optimizer_memory.png`)
 
 | Arm | Mean optimizer step | Mean full training step |
 | --- | ---: | ---: |
@@ -158,7 +161,7 @@ timed outside those measurements. The projected optimizer timer includes its
 gradient checks. The arms ran sequentially, and startup, warm-cache, and system
 load effects can influence these descriptive timings. RSS is a process-wide
 high-water mark that includes plotting and transient allocations.
-[Full runtime record](../results/task012_fixed_subspace/run/runtime.json)
+Full runtime record (local-only, `../results/task012_fixed_subspace/run/runtime.json`)
 
 ## Checkpoints and interpretation
 
@@ -187,8 +190,8 @@ synthetic tests exercise independent interruption and resume.
 The first profile stopped before a completed arm result because its replay
 comparison included a timing field. The corrected comparison excludes elapsed
 times, with the frozen protocol and inputs carried forward.
-[Profile runtime](../results/task012_fixed_subspace/profile/runtime.json) ·
-[Preserved failed profile](../results/task012_fixed_subspace/profile_failed_timing_comparison/failure.json)
+Profile runtime (local-only, `../results/task012_fixed_subspace/profile/runtime.json`) ·
+Preserved failed profile (local-only, `../results/task012_fixed_subspace/profile_failed_timing_comparison/failure.json`)
 
 Earlier tasks measured held-out gradient-energy capture. This pilot measures
 training with fixed subspaces, persistent optimizer tensor storage and calibration
@@ -226,4 +229,4 @@ restricted PyTorch's shared-memory helper. Its isolated rerun outside the
 sandbox **passed** in 10.03 s. Together the executions cover all 262 existing
 tests and 31 new tests. Ruff lint, Ruff format (74 files), and Git whitespace
 checks passed.
-[Execution log](../results/task012_fixed_subspace/execution_log.json)
+Execution log (local-only, `../results/task012_fixed_subspace/execution_log.json`)

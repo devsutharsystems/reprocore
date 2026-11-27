@@ -1,5 +1,8 @@
 # Task 014 · Fixed-subspace basis-orientation robustness
 
+Paths marked **local-only** refer to the original experiment archive. The
+public release excludes the original experiment data.
+
 Task 013's exploratory mean reproducibility-minus-pooled validation loss difference of −0.004681 nats/token motivated this diagnostic. Task 014 holds each selected subspace fixed and changes only the basis coordinates. The three independently trained warm starts are the units of replication. Each calibration plan and orientation repeats measurements within a warm start.
 
 ## Measured results
@@ -25,7 +28,7 @@ The largest projector entry change was 4.938 × 10⁻⁸. The largest captured-e
 | Two-update matched profile | 3.24 s | 3.44 s | 336.5 MiB |
 | Full run and exports | 83.14 s | 88.71 s | 343.6 MiB |
 
-[Scientific report with all 36 final losses and five plots](../results/task014_orientation_study/run/report.md) · [Archive audit](../results/task014_orientation_study/archive_verification.json) · [Replay](../results/task014_orientation_study/run/replay.json) · [Runtime](../results/task014_orientation_study/run/runtime.json)
+Scientific report with all 36 final losses and five plots (local-only, `../results/task014_orientation_study/run/report.md`) · Archive audit (local-only, `../results/task014_orientation_study/archive_verification.json`) · Replay (local-only, `../results/task014_orientation_study/run/replay.json`) · Runtime (local-only, `../results/task014_orientation_study/run/runtime.json`)
 
 ## Frozen design
 
@@ -44,7 +47,7 @@ The freeze pins the full Task 008 and Task 013 provenance. It verifies and copie
 | Calibration B | `91daddd4de732a2436826651aec19ad7be8b02f303d32e4090eabd2977254b3f` |
 | Schedule 1 | `21dd4578ae178a90e2254b90232ec9ddb86c6e8c81eb3bc0b1f191425a6bb156` |
 
-[Frozen protocol](../results/task014_orientation_study/protocol.json) · [Checkpoint verification](../results/task014_orientation_study/checkpoint_verification.json) · [Dataset manifest](../results/task014_orientation_study/dataset_manifest.json) · [Prepared basis manifest](../results/task014_orientation_study/prepare/manifest.json)
+Frozen protocol (local-only, `../results/task014_orientation_study/protocol.json`) · Checkpoint verification (local-only, `../results/task014_orientation_study/checkpoint_verification.json`) · Dataset manifest (local-only, `../results/task014_orientation_study/dataset_manifest.json`) · Prepared basis manifest (local-only, `../results/task014_orientation_study/prepare/manifest.json`)
 
 ## Coordinates and controls
 
@@ -52,7 +55,7 @@ Canonical arms use the original selected basis. For Haar A and B, the seed (240 
 
 For orthogonal Q, `(UQ)(UQ).T = U U.T` and `(UQ).T G = Q.T (U.T G)`. The projector, captured energy and residual are preserved within floating-point tolerance. Coordinatewise second moments can change under a general Q. Signed permutations instead permute the second moments and transform the first moments by the corresponding signed permutation, which is undone by the map back to the full space. The synthetic tests verify both cases without modifying the optimizer or checkpoint format.
 
-[Rotation matrices, local keys and hashes](../results/task014_orientation_study/rotations.json)
+Rotation matrices, local keys and hashes (local-only, `../results/task014_orientation_study/rotations.json`)
 
 ## Commands
 
@@ -80,4 +83,4 @@ PYTHONPATH="$PWD" .venv/bin/python -m pytest -q -rs 'tests/test_checkpoint.py::t
 
 Each invocation creates new artifacts in its designated phase directory. A new execution can use `--output-dir` pointing to an unused location. The ignored measurement directory preserves the full trajectories, explicit arm statuses, final snapshots, matched comparisons, shifts, replay and memory records, and five measured plots.
 
-[Summary JSON](../results/task014_orientation_study/run/summary.json) · [CSV endpoints](../results/task014_orientation_study/run/arms.csv)
+Summary JSON (local-only, `../results/task014_orientation_study/run/summary.json`) · CSV endpoints (local-only, `../results/task014_orientation_study/run/arms.csv`)

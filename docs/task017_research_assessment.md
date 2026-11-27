@@ -1,5 +1,8 @@
 # ReproCore Task 017 · Consolidated research assessment
 
+Paths marked **local-only** refer to the original experiment archive. The
+public release excludes the original experiment data.
+
 ## Executive summary
 
 ReproCore measures repeatable gradient geometry and implements two fixed-subspace
@@ -108,9 +111,9 @@ cannot independently date an experiment. Task 015 records two rejected
 preflight attempts caused by a truncated historical-results hash and a mistyped
 starting revision corrected to `d114e85`. No recorded outcome came from those
 attempts. [Task 015 protocol notes](task015_column_isotropic_optimizer.md) ·
-[Source inventory](../results/task017_research_assessment/source_inventory.csv) ·
-[Hash checks](../results/task017_research_assessment/hash_verification.csv) ·
-[Missing evidence](../results/task017_research_assessment/missing_evidence.json)
+Source inventory (local-only, `../results/task017_research_assessment/source_inventory.csv`) ·
+Hash checks (local-only, `../results/task017_research_assessment/hash_verification.csv`) ·
+Missing evidence (local-only, `../results/task017_research_assessment/missing_evidence.json`)
 
 ## Gradient geometry and prediction
 
@@ -157,8 +160,8 @@ token statistics and corpus dependence can produce it. The design cannot
 determine whether training creates the recurrence, whether it generalizes across
 corpora, or whether it improves an optimizer. Task 005 measured mean overlap
 0.5739 versus a 0.0759 simulated null over 24 synthetic matrix-pair rows
-(23 above the null mean), providing a synthetic sanity check. [Task 006 raw pairs](../results/task006_final/raw_pairs.json) ·
-[Task 005 sanity records](../results/gradient_sanity/task005.json)
+(23 above the null mean), providing a synthetic sanity check. Task 006 raw pairs (local-only, `../results/task006_final/raw_pairs.json`) ·
+Task 005 sanity records (local-only, `../results/gradient_sanity/task005.json`)
 
 ### Task 007 · The compared selectors
 
@@ -188,7 +191,7 @@ complete triplets favorable, and +11.722 pp versus the average-gradient
 diagnostic. At step 40/rank 4 the corresponding pooled difference was −0.846 pp.
 The early pilot informed the later choice of endpoint, rank and baseline.
 [Selector source](../reprocore/analysis/predictive.py) ·
-[Task 007 pooled raw observations](../results/task007_predictive_pooled/raw_measurements.json)
+Task 007 pooled raw observations (local-only, `../results/task007_predictive_pooled/raw_measurements.json`)
 
 ### Tasks 008–011 · Strength and sensitivity of held-out capture
 
@@ -213,7 +216,7 @@ index set.
   Transformer blocks 0 and 1 were +4.588 and +5.330 pp. Block 0 seed means were
   +1.043, +7.457, +5.263 pp, and block 1 seed means were +6.919, +8.232,
   +0.840 pp. The full per-triplet table includes 14 negative complete results.
-  [Task 008 raw archive](../results/task008_multiseed/experiment/raw_measurements.json)
+  Task 008 raw archive (local-only, `../results/task008_multiseed/experiment/raw_measurements.json`)
 
 - **Task 009.** Saved test gradient captures averaged 68.878% and 68.165% on official test C. Validation provided
   A/B. The saved protocol conditioned on earlier validation findings and reused
@@ -221,7 +224,7 @@ index set.
   relative to Task 008, so the decrease cannot be attributed to distribution
   shift alone. These historically observed official-test results cannot serve as
   a fresh unbiased confirmation of a subsequent method.
-  [Task 009 frozen protocol](../results/task009_heldout_test/evaluation_protocol.json)
+  Task 009 frozen protocol (local-only, `../results/task009_heldout_test/evaluation_protocol.json`)
 
 - **Task 010.** Both original A/B plans were rescored on the same new
   validation C per triplet. The matched S8−S9 contrast was +1.206 pp
@@ -229,7 +232,7 @@ index set.
   Using S9's own eligible set would yield +1.692 pp and changes the estimand.
   Only changing A/B on matched C directly informs selection sensitivity. The
   historical contrasts change C population or plan and may change eligibility.
-  [Task 010 matched records](../results/task010_sampling_sensitivity/experiment/raw_measurements.json)
+  Task 010 matched records (local-only, `../results/task010_sampling_sensitivity/experiment/raw_measurements.json`)
 
 - **Task 011.** Each seed has 12 attempted indices, three A/B and three C
   plans, and 12 matrices per cell-triplet. A balanced index requires a valid
@@ -248,8 +251,8 @@ index set.
   conditions. The 27 cell means and 297 balanced cell-triplets are repeated
   observations. The secondary step 80/rank 4 comparison was +3.433 pp, with
   26/27 favorable cells. Early checkpoint cohorts had more cutoff failures.
-  [Task 011 sampling audit](../results/task011_multiplan_predictive/sampling_audit.json) ·
-  [Task 011 raw primary records](../results/task011_multiplan_predictive/primary/raw_measurements.json)
+  Task 011 sampling audit (local-only, `../results/task011_multiplan_predictive/sampling_audit.json`) ·
+  Task 011 raw primary records (local-only, `../results/task011_multiplan_predictive/primary/raw_measurements.json`)
 
 Held-out gradient capture is a geometric prediction about one gradient at
 frozen weights. It ignores the direction and scale of a reconstructed adaptive
@@ -257,8 +260,8 @@ step, covariance of optimizer history, the tail, parameter coupling, curvature,
 and trajectory divergence. No conversion from capture pp to validation
 nats/token is justified here. The ranks also differ between the primary
 gradient studies (2) and optimizer studies (4).
-[Gradient seed export](../results/task017_research_assessment/gradient_seed_evidence.csv) ·
-[Triplets, cells and secondary estimates](../results/task017_research_assessment/recomputed_metrics.json)
+Gradient seed export (local-only, `../results/task017_research_assessment/gradient_seed_evidence.csv`) ·
+Triplets, cells and secondary estimates (local-only, `../results/task017_research_assessment/recomputed_metrics.json`)
 
 ## Matched optimizer experiments
 
@@ -291,8 +294,8 @@ The largest absolute Δ changes were 0.024320 and 0.027042 nats/token.
 Task 014's six canonical endpoints per selector reproduce the matching Task 013
 schedule-1 losses, so the canonical rows add no new independent model or
 schedule. The two Haar variants are paired perturbations within those conditions.
-[All matched losses and reference gaps](../results/task017_research_assessment/optimizer_blocks.csv) ·
-[Seed evidence](../results/task017_research_assessment/optimizer_seed_evidence.csv)
+All matched losses and reference gaps (local-only, `../results/task017_research_assessment/optimizer_blocks.csv`) ·
+Seed evidence (local-only, `../results/task017_research_assessment/optimizer_seed_evidence.csv`)
 
 | Canonical cohort | Mean losses, Repro / pooled / full AdamW | Mean gaps from full, Repro / pooled | Blocks where full beat Repro / pooled |
 | --- | --- | --- | --- |
@@ -310,9 +313,9 @@ references. In Task 014 Haar A, one reproducibility arm beat full AdamW.
 Across the remaining rotated comparisons, full beat both projected arms.
 Full AdamW is a meaningful higher-state accuracy reference, and the studies
 lack an equally strong comparator with a similar state budget.
-[Task 013 raw records](../results/task013_optimizer_study/run/raw_results.json) ·
-[Task 015 archived full reference](../results/task015_column_isotropic_study/full_adamw_reference.json) ·
-[Task 016 raw records](../results/task016_independent_seed_study/run/raw_results.json)
+Task 013 raw records (local-only, `../results/task013_optimizer_study/run/raw_results.json`) ·
+Task 015 archived full reference (local-only, `../results/task015_column_isotropic_study/full_adamw_reference.json`) ·
+Task 016 raw records (local-only, `../results/task016_independent_seed_study/run/raw_results.json`)
 
 ### Historical and fresh column-isotropic cohorts
 
@@ -412,9 +415,9 @@ historical prose says two exceeded both. The row-level diagnostic and direct
 snapshot distances agree. All 24 original failures under each frozen parameter
 gate remain. Orientation repeatability on fresh seeds, longer horizons,
 accelerators and other precisions remains unverified.
-[Recorded parameter distances](../results/task015_column_isotropic_study/run/parameter_differences.csv) ·
-[Post-hoc diagnosis](../results/task015_column_isotropic_study/run/parameter_drift_diagnosis.json) ·
-[Independent snapshot arithmetic](../results/task017_research_assessment/snapshot_distance_check.json)
+Recorded parameter distances (local-only, `../results/task015_column_isotropic_study/run/parameter_differences.csv`) ·
+Post-hoc diagnosis (local-only, `../results/task015_column_isotropic_study/run/parameter_drift_diagnosis.json`) ·
+Independent snapshot arithmetic (local-only, `../results/task017_research_assessment/snapshot_distance_check.json`)
 
 ## Persistent state and compute
 
@@ -454,10 +457,10 @@ excludes those training tensors, workspace, temporary projections, SVD
 allocations, interpreter overhead, and archival files. The tensor savings
 are exact for these snapshots. They do not demonstrate process-level memory
 savings or larger-model scalability.
-[Task 013 state accounting](../results/task013_optimizer_study/run/state_memory.csv) ·
-[Task 015 state accounting](../results/task015_column_isotropic_study/run/state_accounting.csv) ·
-[Task 016 per-tensor records](../results/task016_independent_seed_study/run/state_tensors.csv) ·
-[Snapshot storage check](../results/task017_research_assessment/snapshot_storage_check.json)
+Task 013 state accounting (local-only, `../results/task013_optimizer_study/run/state_memory.csv`) ·
+Task 015 state accounting (local-only, `../results/task015_column_isotropic_study/run/state_accounting.csv`) ·
+Task 016 per-tensor records (local-only, `../results/task016_independent_seed_study/run/state_tensors.csv`) ·
+Snapshot storage check (local-only, `../results/task017_research_assessment/snapshot_storage_check.json`)
 
 | Phase | Cal. gradient extraction total (s) | Joint selection and basis fitting total (s) | Per-call optimizer ms, Repro / pooled / full | Validation seconds per arm, Repro / pooled / full | Phase wall (s) | Process peak RSS (bytes) |
 | --- | ---: | ---: | --- | --- | ---: | ---: |
@@ -484,8 +487,8 @@ cumulative high-water mark across different arms and can include preparation
 and export allocations. It does not identify a per-method peak. Full AdamW
 requires no calibration. A practical comparison should include standalone
 calibration per method and amortize it over a prespecified horizon.
-[Recomputed runtime components](../results/task017_research_assessment/recomputed_metrics.json) ·
-[Task 016 runtime record](../results/task016_independent_seed_study/run/runtime.json)
+Recomputed runtime components (local-only, `../results/task017_research_assessment/recomputed_metrics.json`) ·
+Task 016 runtime record (local-only, `../results/task016_independent_seed_study/run/runtime.json`)
 
 ## Threats to validity
 
@@ -506,10 +509,10 @@ calibration per method and amortize it over a prespecified horizon.
 
 | Hypothesis | Assessment | Reason |
 | --- | --- | --- |
-| H1 · Reproducible gradient structure exists | **Supported within the experimental scope** | Every Task 006 cell had mean overlap far above its geometry-matched isotropic null. A data- or architecture-matched null would answer a stronger question. [Raw pairs](../results/task006_final/raw_pairs.json) |
-| H2 · Reproducibility predicts held-out energy | **Partially supported** | Positive seed-equal averages under all three primary study protocols coexist with negative seeds, plans and triplets. The historical official-test advantage was +0.713 pp and the crossed validation mean +1.676 pp. [Test measurements](../results/task009_heldout_test/experiment/raw_measurements.json) · [Crossed measurements](../results/task011_multiplan_predictive/primary/raw_measurements.json) |
-| H3 · Reproducibility reliably improves optimizer training at equal persistent state | **Inconclusive** | Canonical cohort means favor reproducibility. The fresh advantage is small, one fresh seed and five blocks favor pooled, and schedule changes switch winners. [Historical raw runs](../results/task015_column_isotropic_study/run/raw_results.json) · [Fresh raw runs](../results/task016_independent_seed_study/run/raw_results.json) |
-| H4 · Projection reduces persistent optimizer state | **Supported within the experimental scope** | Recomputed tensor shapes, counters and bases give 219,840 B and 209,088 B versus 701,072 B. [Coordinatewise state](../results/task013_optimizer_study/run/state_memory.csv) · [Fresh tensor records](../results/task016_independent_seed_study/run/state_tensors.csv) |
+| H1 · Reproducible gradient structure exists | **Supported within the experimental scope** | Every Task 006 cell had mean overlap far above its geometry-matched isotropic null. A data- or architecture-matched null would answer a stronger question. Raw pairs (local-only, `../results/task006_final/raw_pairs.json`) |
+| H2 · Reproducibility predicts held-out energy | **Partially supported** | Positive seed-equal averages under all three primary study protocols coexist with negative seeds, plans and triplets. The historical official-test advantage was +0.713 pp and the crossed validation mean +1.676 pp. Test measurements (local-only, `../results/task009_heldout_test/experiment/raw_measurements.json`) · Crossed measurements (local-only, `../results/task011_multiplan_predictive/primary/raw_measurements.json`) |
+| H3 · Reproducibility reliably improves optimizer training at equal persistent state | **Inconclusive** | Canonical cohort means favor reproducibility. The fresh advantage is small, one fresh seed and five blocks favor pooled, and schedule changes switch winners. Historical raw runs (local-only, `../results/task015_column_isotropic_study/run/raw_results.json`) · Fresh raw runs (local-only, `../results/task016_independent_seed_study/run/raw_results.json`) |
+| H4 · Projection reduces persistent optimizer state | **Supported within the experimental scope** | Recomputed tensor shapes, counters and bases give 219,840 B and 209,088 B versus 701,072 B. Coordinatewise state (local-only, `../results/task013_optimizer_study/run/state_memory.csv`) · Fresh tensor records (local-only, `../results/task016_independent_seed_study/run/state_tensors.csv`) |
 | H5 · Projection improves the practical memory–accuracy tradeoff | **Inconclusive** | The observed methods occupy lower-state, higher-loss points. Full AdamW wins all fresh blocks. Comparable-state alternatives, isolated peak memory and amortized compute are missing. [Fresh endpoints and runtime](task016_independent_seed_study.md) |
 | H6 · Dynamic reproducibility-aware allocation is justified | **Not supported by current evidence** | Constant rank and frozen bases leave changing-state utility and transport untested. Fixed-selection mechanism and practical performance still need stronger controls. [Frozen design](../configs/wikitext2_independent_seed_study_v1.json) |
 
@@ -609,8 +612,9 @@ an authorized targeted run outside the sandbox. After the six synthetic
 audit tests were added, the full sandbox suite gave 342 passes and the same
 skip. This verifies all 337 pre-existing tests plus six Task 017 tests across
 the two invocations. Ruff lint and formatting and Git's whitespace check
-passed. The final Git state contains only the three uncommitted Task 017
-source files. Results are ignored.
+passed. At the end of verification, the three Task 017 source files were
+the only uncommitted changes. Task 017 was subsequently committed at
+`6721a63`. Results are ignored.
 
 Regenerate the primary output from the saved local archives with
 `.venv/bin/python scripts/audit_research_assessment.py`. The command emits
@@ -624,9 +628,9 @@ those commits, and Task 015's remaining plot/export source matched its
 archived freeze copy. The saved export revision records the plot change.
 The separate read-only snapshot distance, storage and source checks are
 included in the execution verification record.
-[Machine-readable verification](../results/task017_research_assessment/verification.json) ·
-[Execution checks](../results/task017_research_assessment/execution_verification.json) ·
-[Frozen source comparison](../results/task017_research_assessment/source_revision_checks.csv)
+Machine-readable verification (local-only, `../results/task017_research_assessment/verification.json`) ·
+Execution checks (local-only, `../results/task017_research_assessment/execution_verification.json`) ·
+Frozen source comparison (local-only, `../results/task017_research_assessment/source_revision_checks.csv`)
 
 ReproCore has demonstrated above-isotropic gradient recurrence on the tested
 WikiText-2 models, exact persistent tensor savings, and a fixed projected

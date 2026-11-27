@@ -1,8 +1,7 @@
-# ReproCore research-engineering v1 release notes
+# ReproCore v0.1.0 draft release notes
 
 **Draft for local review.** Research-engineering v1 is the milestone name.
-The current Python distribution metadata is `reprocore 0.1.0`. Version, release
-name, date and publication destinations require owner approval.
+The Python distribution version is `0.1.0`.
 
 ## What ReproCore does
 
@@ -23,8 +22,9 @@ prototypes for dense FP32 CPU tensors.
   saved state and supports deterministic CPU continuation under matched settings.
 - The source candidate includes the Task 018 derived tables, Task 019 figures
   and their provenance, together with the experiment runners and frozen configs.
-  Historical corpus data, checkpoints, basis bundles and raw run archives require
-  separate local inputs.
+  The public source excludes cached WikiText-2 shards, historical checkpoints,
+  basis bundles and raw run archives. Paths marked **local-only** in the
+  historical reports identify files in those archives.
 
 [Optimizer API](optimizer_api.md) · [Derived research evidence](evidence/README.md) ·
 [Reproducibility levels](reproducibility.md)
@@ -78,12 +78,13 @@ arm64 (Apple M2, 8 GB), Python 3.12.16 and PyTorch 2.15.0. See the installation
 guide for development extras and platform limits.
 [Installation guide](installation.md) · [Candidate verification](task021_release_candidate.md)
 
-## Release decisions
+## Publication plan
 
-The local artifacts are for owner review. Project and contribution terms,
-dataset attribution and redistribution scope, checkpoint and evidence scope,
-release version and name, GitHub destination and visibility, and package-index
-publication each require an explicit owner decision. The pinned upstream
-dataset card gives inconsistent license information. The proposed source
-candidate keeps the corpus and checkpoints outside the release scope.
-[Owner approval checklist](attribution.md#owner-decisions-before-publication)
+The selected destination is the public GitHub repository
+`devsutharsystems/reprocore`, with proposed tag `v0.1.0`. PyPI publication
+is deferred. The owner approved Apache License 2.0 for ReproCore's own work.
+The source distribution and wheel include the license. WikiText-2 and
+third-party dependencies retain their upstream terms. The pinned upstream
+dataset card gives inconsistent license information. Corpus redistribution
+is outside the selected scope.
+[Apache License 2.0](../LICENSE) · [Publication scope](attribution.md#owner-decisions-before-publication)

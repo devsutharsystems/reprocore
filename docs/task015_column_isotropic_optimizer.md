@@ -1,5 +1,8 @@
 # Task 015 · Column-isotropic projected AdamW
 
+Paths marked **local-only** refer to the original experiment archive. The
+public release excludes the original experiment data.
+
 All 36 continuations completed. The update is orientation-invariant in exact
 arithmetic. In FP32, all 24 rotated-arm validation shifts and all 12
 rotation-induced changes in the selection comparison passed their frozen
@@ -9,9 +12,9 @@ canonical equal-seed mean Δ was **−0.006484444765207191 nats/token** and the 
 SD across the three seed-level means was **0.004543975704641072**. Δ is
 reproducibility minus pooled energy.
 
-[Scientific report with all 36 final losses and exact signed shifts](../results/task015_column_isotropic_study/run/report.md) ·
-[Machine-readable results](../results/task015_column_isotropic_study/run/raw_results.json) ·
-[Five plots](../results/task015_column_isotropic_study/run/plots/)
+Scientific report with all 36 final losses and exact signed shifts (local-only, `../results/task015_column_isotropic_study/run/report.md`) ·
+Machine-readable results (local-only, `../results/task015_column_isotropic_study/run/raw_results.json`) ·
+Five plots (local-only, `../results/task015_column_isotropic_study/run/plots/`)
 
 ## Optimizer and proof
 
@@ -62,7 +65,7 @@ state. Its projected optimizer payload uses `format_version=2` with
 even at rank one. Both frozen replay arms at seed 180, plan A, Haar A
 restored from update 20 and reproduced final model, optimizer and numerical
 metrics exactly through update 40. [Optimizer](../reprocore/optim/fixed_subspace.py) ·
-[Replay audit](../results/task015_column_isotropic_study/run/replay.json)
+Replay audit (local-only, `../results/task015_column_isotropic_study/run/replay.json`)
 
 ## Frozen inputs and execution
 
@@ -115,19 +118,19 @@ and plan B at
 Two initial preflight attempts rejected a truncated Task 013 results hash.
 The corrected hash matched the historical runtime manifest. No training
 occurred during the rejected attempts.
-[Frozen protocol](../results/task015_column_isotropic_study/protocol.json) ·
+Frozen protocol (local-only, `../results/task015_column_isotropic_study/protocol.json`) ·
 [Versioned config](../configs/wikitext2_column_isotropic_study_v1.json) ·
-[Checkpoint provenance](../results/task015_column_isotropic_study/checkpoint_verification.json) ·
-[Basis audit](../results/task015_column_isotropic_study/run/basis_verification.json) ·
-[Rejected preflight](../results/task015_column_isotropic_study_preflight_failed/failure.json)
+Checkpoint provenance (local-only, `../results/task015_column_isotropic_study/checkpoint_verification.json`) ·
+Basis audit (local-only, `../results/task015_column_isotropic_study/run/basis_verification.json`) ·
+Rejected preflight (local-only, `../results/task015_column_isotropic_study_preflight_failed/failure.json`)
 
 The archive audit verified 36 final snapshots, two interruption snapshots,
 six frozen basis bundles, 1,440 training rows, and 180 validation rows. A
 post-run export revision improved marker visibility and plot axes using
 the sealed study's measured results. The export revision records both
 source hashes, the data hashes, and the revised PNG hashes.
-[Archive audit](../results/task015_column_isotropic_study/archive_verification.json) ·
-[Plot export revision](../results/task015_column_isotropic_study/export_revision/plot_export_revision.json)
+Archive audit (local-only, `../results/task015_column_isotropic_study/archive_verification.json`) ·
+Plot export revision (local-only, `../results/task015_column_isotropic_study/export_revision/plot_export_revision.json`)
 
 The synthetic profile preceded training. Its five analytic fixtures covered
 identity, signed permutation, both general rotations, and a rank-one
@@ -137,7 +140,7 @@ differed by `0.003220289945602417` in weights after one step. The synthetic
 storage measurement was 240 versus 300 bytes, matching
 $4(r-1)n$ bytes saved. The direct FP64 equation test separately checks the
 moments, corrections, placement of epsilon, residual, decay and tied
-parameters. [Synthetic profile](../results/task015_column_isotropic_study/profile/profile.json) ·
+parameters. Synthetic profile (local-only, `../results/task015_column_isotropic_study/profile/profile.json`) ·
 [Optimizer tests](../tests/test_column_isotropic_optimizer.py) ·
 [Tiny CLI and aggregation tests](../tests/test_column_isotropic_study.py)
 
@@ -183,9 +186,9 @@ also matters for the parameter criterion. Two comparisons still exceeded
 both original parameter limits when key biases were excluded in the
 diagnostic. The largest error in any selected weight was
 `2.5853514671325684e-05`. The original gates and all failures stay in the
-record. [Post hoc diagnosis](../results/task015_column_isotropic_study/run/parameter_drift_diagnosis.json) ·
-[Exact per-parameter errors](../results/task015_column_isotropic_study/run/parameter_differences.csv) ·
-[Failure audit](../results/task015_column_isotropic_study/run/failure_audit.json)
+record. Post hoc diagnosis (local-only, `../results/task015_column_isotropic_study/run/parameter_drift_diagnosis.json`) ·
+Exact per-parameter errors (local-only, `../results/task015_column_isotropic_study/run/parameter_differences.csv`) ·
+Failure audit (local-only, `../results/task015_column_isotropic_study/run/failure_audit.json`)
 
 ## Selection, storage and next experiment
 
@@ -213,9 +216,9 @@ training costs depend on backpropagation, calibration, the update rule
 and the runtime. The full Task 015 phase took 88.924 s wall time and
 peaked at 360,759,296 bytes (344.0 MiB) process RSS. Six joint calibrations
 took 0.272 s in aggregate and the mean optimizer step was about 1.2 ms
-per arm. [Memory audit](../results/task015_column_isotropic_study/run/state_accounting.csv) ·
-[Runtime](../results/task015_column_isotropic_study/run/runtime.json) ·
-[Matched full AdamW](../results/task015_column_isotropic_study/full_adamw_reference.json)
+per arm. Memory audit (local-only, `../results/task015_column_isotropic_study/run/state_accounting.csv`) ·
+Runtime (local-only, `../results/task015_column_isotropic_study/run/runtime.json`) ·
+Matched full AdamW (local-only, `../results/task015_column_isotropic_study/full_adamw_reference.json`)
 
 The smaller rotation-induced loss changes isolate one coordinate effect.
 Changing the adaptive statistic also changes the optimization dynamics

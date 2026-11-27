@@ -76,14 +76,19 @@ PyTorch 2.15.0 on macOS arm64. The current distribution metadata is `0.1.0`.
 2. **Synthetic optimizer smoke.** Run the packaged CPU module above, or use the
    source wrapper from the checkout.
 3. **Historical research reproduction.** Inspect the committed configurations,
-   reports and derived tables. Rerunning the experiments requires the pinned
-   corpus, warm checkpoints and other locked inputs from local archives.
+   reports, derived Task 018 tables and Task 019 figures. Paths marked
+   **local-only** identify files in the original experiment archives. The
+   public release excludes those archives, cached WikiText-2 shards and
+   historical checkpoints. Rerunning the experiments requires these inputs.
 
 [Verification commands](docs/reproducibility.md) ·
 [Development and historical workflows](docs/experiment_workflows.md) ·
 [Attribution](docs/attribution.md) ·
 [Draft release notes](docs/RELEASE_NOTES_DRAFT.md) ·
-[Candidate status and owner approvals](docs/task021_release_candidate.md)
+[Release candidate checklist](docs/task021_release_candidate.md)
+
+The publication plan is a public GitHub repository, `devsutharsystems/reprocore`,
+with proposed tag `v0.1.0`. PyPI publication is deferred.
 
 ## Limitations and future work
 
@@ -99,3 +104,9 @@ schedules and measure isolated peak memory and time to matched quality. Dynamic
 allocation, basis refresh, state transport and rank redistribution are research
 proposals. The prototypes use fixed bases and ranks.
 [Scientific limitations](docs/research_summary.md#limits-and-future-work)
+
+## License
+
+ReproCore's own work is licensed under the Apache License 2.0. WikiText-2
+and third-party dependencies retain their upstream terms.
+[Apache License 2.0](LICENSE) · [Dataset and dependency attribution](docs/attribution.md)

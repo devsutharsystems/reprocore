@@ -1,5 +1,8 @@
 # Task 011 · Multi-plan gradient predictive robustness
 
+Paths marked **local-only** refer to the original experiment archive. The
+public release excludes the original experiment data.
+
 Across the frozen WikiText-2 validation plans, reproducibility-aligned selection
 captured **1.676 percentage points (pp)** more held-out gradient energy on
 average than pooled-gradient energy at step 80 and rank 2. The sample SD across
@@ -21,7 +24,7 @@ used for measurement, through the source revision record. Tasks 007–010 inform
 the design, including the checkpoint, rank, and matched validation comparison.
 This remains exploratory and lacks independent preregistered confirmation.
 [Protocol v1](../configs/wikitext2_multiplan_v1.json) ·
-[Frozen input hashes](../results/task011_multiplan_predictive/frozen_inputs.json)
+Frozen input hashes (local-only, `../results/task011_multiplan_predictive/frozen_inputs.json`)
 
 The hypothesis was that reproducibility alignment would have positive
 mean rank-2 held-out capture advantage over pooled energy across the frozen
@@ -75,7 +78,7 @@ contexts from 58 of the 60 eligible articles and 1,860 eligible windows.
 Fifty-six articles recurred across indices, for 158 draws after a document's
 first appearance. All 13 rejected draws triggered the reused-window,
 duplicate-context, and shared-fragment checks. Exact rejected windows, reasons,
-and article occurrences are recorded. [Sampling audit](../results/task011_multiplan_predictive/sampling_audit.json)
+and article occurrences are recorded. Sampling audit (local-only, `../results/task011_multiplan_predictive/sampling_audit.json`)
 
 The runner used WikiText-2 raw v1 at revision
 `b08601e04326c79dfdd32d625aee71d232d685c3`. The Task 008 loader reproduced the
@@ -99,9 +102,8 @@ training manifests and metadata, model configuration and tensor state, completed
 checkpoint steps, checkpoint hashes, and metrics-history hashes. Only frozen
 model weights were used for gradient extraction. No models were trained or
 updated. The step-80 metrics-prefix hashes match the full per-seed metrics
-histories. Step-40 provenance is also in the checkpoint manifest. [Corpus
-manifest](../results/task011_multiplan_predictive/dataset_manifest.json) ·
-[Checkpoint manifest](../results/task011_multiplan_predictive/checkpoint_verification.json)
+histories. Step-40 provenance is also in the checkpoint manifest. Corpus manifest (local-only, `../results/task011_multiplan_predictive/dataset_manifest.json`) ·
+Checkpoint manifest (local-only, `../results/task011_multiplan_predictive/checkpoint_verification.json`)
 
 | Init / shuffle | Step-80 checkpoint SHA-256 | Metrics history SHA-256 |
 | --- | --- | --- |
@@ -113,8 +115,8 @@ manifest](../results/task011_multiplan_predictive/dataset_manifest.json) ·
 
 Each row gives three C evaluations of the same A/B plan. Values are signed
 capture differences in pp. The cohort is the same across all nine cells within
-a seed. [Cell estimates and validity counts](../results/task011_multiplan_predictive/primary/cells.csv) ·
-[Common-scale heatmaps](../results/task011_multiplan_predictive/primary/plots/crossed_plan_heatmaps.png)
+a seed. Cell estimates and validity counts (local-only, `../results/task011_multiplan_predictive/primary/cells.csv`) ·
+Common-scale heatmaps (local-only, `../results/task011_multiplan_predictive/primary/plots/crossed_plan_heatmaps.png`)
 
 | Training seed | A/B plan | C1 | C2 | C3 |
 | ---: | --- | ---: | ---: | ---: |
@@ -144,9 +146,9 @@ remain in the denominator. Averaging the nine cells within each complete
 seed–triplet index gives 24 of 33 wins, or 72.7%. There were five negative cells,
 131 negative balanced cell-triplets, and no ties at either level. The
 balanced cell-triplet advantage ranged from −15.70 to +33.95 pp.
-[Primary summary](../results/task011_multiplan_predictive/primary/summary.json) ·
-[Cell distribution](../results/task011_multiplan_predictive/primary/plots/plan_advantage_distribution.png) ·
-[Seed plot](../results/task011_multiplan_predictive/primary/plots/advantage_by_seed.png)
+Primary summary (local-only, `../results/task011_multiplan_predictive/primary/summary.json`) ·
+Cell distribution (local-only, `../results/task011_multiplan_predictive/primary/plots/plan_advantage_distribution.png`) ·
+Seed plot (local-only, `../results/task011_multiplan_predictive/primary/plots/advantage_by_seed.png`)
 
 ## Selection and evaluation sensitivity
 
@@ -167,8 +169,8 @@ varied with the fixed plan. AB3 was positive in all nine of its seed×C cells an
 had the largest selection-plan marginal mean in every seed. Seed 182 lost on
 every C under AB1 but won on every C under AB3. With AB2 fixed, it ranged from
 −2.61 pp on C2 to +1.63 pp on C1. Seed 184 kept a positive sign across both axes.
-[Matched pairwise contrasts](../results/task011_multiplan_predictive/primary/contrasts.csv) ·
-[Marginal contrasts](../results/task011_multiplan_predictive/primary/plots/plan_marginal_contrasts.png)
+Matched pairwise contrasts (local-only, `../results/task011_multiplan_predictive/primary/contrasts.csv`) ·
+Marginal contrasts (local-only, `../results/task011_multiplan_predictive/primary/plots/plan_marginal_contrasts.png`)
 
 Each seed's three strongest positive cells supplied 62.4%, 83.1%, and 55.6%
 of its positive cell advantage, respectively. Removing the single best cell
@@ -196,8 +198,8 @@ of its three C cells, and 11 complete and one incomplete cell-triplet. All
 other cells had 144 valid matrix pairs and 12 complete cell-triplets. This made
 nine of 324 cell-triplets incomplete (2.78%). Balance excluded three of 36
 seed–triplet indices and therefore 27 of 324 crossed cell-triplets (8.33%).
-All three seeds exceeded the six-index minimum. [Failures](../results/task011_multiplan_predictive/primary/failures.csv) ·
-[Validity plot](../results/task011_multiplan_predictive/primary/plots/validity_and_failures.png)
+All three seeds exceeded the six-index minimum. Failures (local-only, `../results/task011_multiplan_predictive/primary/failures.csv`) ·
+Validity plot (local-only, `../results/task011_multiplan_predictive/primary/plots/validity_and_failures.png`)
 
 | Cohort | Seed 180 (pp) | Seed 182 (pp) | Seed 184 (pp) | Mean (pp) | Sample SD (pp) | Winning cells | Winning included cell-triplets |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -209,14 +211,14 @@ The pairwise-valid analysis retains all 3,879 valid matrix pairs by averaging
 available pairs within each cell-triplet. Seed 182 AB3×C2 changed sign from
 +0.218 pp in the balanced analysis to −0.121 pp with either sensitivity cohort.
 The equal-seed mean and all three seed-level signs were similar across cohorts.
-[Triplet comparisons](../results/task011_multiplan_predictive/primary/triplets.csv)
+Triplet comparisons (local-only, `../results/task011_multiplan_predictive/primary/triplets.csv`)
 
 ## Prespecified secondary measurements
 
 The secondary run left the primary artifacts intact. It reproduced all 3,888
 primary rows' held-out captures and availability exactly, with maximum
 absolute capture difference 0.0. The pooled comparisons below use the full
-matrix balanced cohort for each setting. [Secondary summary](../results/task011_multiplan_predictive/secondary/summary.json)
+matrix balanced cohort for each setting. Secondary summary (local-only, `../results/task011_multiplan_predictive/secondary/summary.json`)
 
 | Step / rank | Seed 180 (pp) | Seed 182 (pp) | Seed 184 (pp) | Mean (pp) | Sample SD (pp) | Winning cells | Balanced indices by seed | Repro cutoff ties / 1,296 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
@@ -261,9 +263,9 @@ Phase wall times include verification and artifact generation.
 
 Frozen JSON inputs use 282,681 bytes. The full result tree contains 95,124,043
 bytes excluding the Matplotlib cache and 95,596,382 bytes including it.
-[Profile runtime](../results/task011_multiplan_predictive/profile/runtime.json) ·
-[Primary runtime](../results/task011_multiplan_predictive/primary/runtime.json) ·
-[Secondary runtime](../results/task011_multiplan_predictive/secondary/runtime.json)
+Profile runtime (local-only, `../results/task011_multiplan_predictive/profile/runtime.json`) ·
+Primary runtime (local-only, `../results/task011_multiplan_predictive/primary/runtime.json`) ·
+Secondary runtime (local-only, `../results/task011_multiplan_predictive/secondary/runtime.json`)
 
 The ignored `results/task011_multiplan_predictive/` directory contains all six
 plans, input hashes and provenance, raw JSON and CSV, triplet JSON and CSV,

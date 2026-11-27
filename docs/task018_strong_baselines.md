@@ -1,5 +1,9 @@
 # Task 018 · Strong baselines and residual-tail ablation
 
+Paths marked **local-only** refer to the original experiment archive. The
+public release excludes the original experiment data.
+[Public evidence index](evidence/README.md)
+
 Task 018 compares three kinds of fixed left subspace at rank 4 on the 12
 eligible attention and MLP weights. It uses the three Task 016 step-80 warm
 starts and the historical training-only calibration plans. It measures the
@@ -9,9 +13,9 @@ Each seed uses a single 80-update schedule. The two random draws and the
 uncalibrated references are shared between calibration plans.
 
 [Versioned configuration](../configs/wikitext2_strong_baselines_v1.json) ·
-[Complete scientific report](../results/task018_strong_baselines/run/report.md) ·
-[Frozen protocol](../results/task018_strong_baselines/protocol.json) ·
-[Protocol SHA-256](../results/task018_strong_baselines/protocol.sha256)
+Complete scientific report (local-only, `../results/task018_strong_baselines/run/report.md`) ·
+Frozen protocol (local-only, `../results/task018_strong_baselines/protocol.json`) ·
+[Protocol SHA-256 in the public provenance](evidence/evidence_provenance.json)
 
 ## Results and decision
 
@@ -61,9 +65,10 @@ per-update compute was also slightly slower, leaving no finite break-even
 under the prespecified extrapolation. The local study took 121 seconds with
 348 MiB cumulative peak process RSS.
 
-[Reviewed figures](../results/task018_strong_baselines/figure_review/plots/) ·
-[Figure review and source hashes](../results/task018_strong_baselines/figure_review/verification.json) ·
-[Decision evidence](../results/task018_strong_baselines/run/decisions.csv)
+Reviewed figures (local-only, `../results/task018_strong_baselines/figure_review/plots/`) ·
+Figure review and source hashes (local-only, `../results/task018_strong_baselines/figure_review/verification.json`) ·
+[Public advancement gate outcomes](evidence/evidence_provenance.json) ·
+Decision evidence (local-only, `../results/task018_strong_baselines/run/decisions.csv`)
 
 ## Reproduce the local study
 
@@ -126,9 +131,14 @@ selected weights with the full clipped gradient. Their rate-specific results
 are diagnostic. Full AdamW has a higher state budget. Persistent tensor
 storage and cumulative process RSS measure different quantities.
 
-[Run outcomes](../results/task018_strong_baselines/run/endpoints.csv) ·
-[Paired comparisons](../results/task018_strong_baselines/run/comparisons.csv) ·
-[Seed summaries](../results/task018_strong_baselines/run/seed_summaries.csv) ·
-[Compute](../results/task018_strong_baselines/run/compute.json) ·
-[Replay](../results/task018_strong_baselines/run/replay.json) ·
-[Failure audit](../results/task018_strong_baselines/run/failure_audit.json)
+[Public validation endpoints for all 48 runs](evidence/task018_unique_runs.csv) ·
+Run outcomes (local-only, `../results/task018_strong_baselines/run/endpoints.csv`) ·
+[Public matched reproducibility deltas](evidence/task018_matched_deltas.csv) ·
+Paired comparisons (local-only, `../results/task018_strong_baselines/run/comparisons.csv`) ·
+[Public seed and plan summaries for reproducibility](evidence/task018_loss_summary.csv) ·
+Seed summaries (local-only, `../results/task018_strong_baselines/run/seed_summaries.csv`) ·
+[Public timing measurements](evidence/task018_compute.csv) ·
+[Public amortization and resource context](evidence/task018_compute_context.json) ·
+Compute (local-only, `../results/task018_strong_baselines/run/compute.json`) ·
+Replay (local-only, `../results/task018_strong_baselines/run/replay.json`) ·
+Failure audit (local-only, `../results/task018_strong_baselines/run/failure_audit.json`)

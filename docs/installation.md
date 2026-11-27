@@ -2,13 +2,15 @@
 
 ReproCore's distribution and import name are both `reprocore`. The audited
 package version is `0.1.0`. Its PEP 517 backend is
-`setuptools.build_meta` with `setuptools>=69`. The wheel ships the
+`setuptools.build_meta` with `setuptools>=77.0.3`. The wheel ships the
 `reprocore` package and its Python subpackages, including the synthetic
 smoke module. A checkout or the local candidate source distribution also
 provides the research runner scripts, configs, tests, reports, derived
 evidence and figures. The historical corpus shards and checkpoints require
-the local research archive.
-[Package metadata](../pyproject.toml)
+the local research archive. Both distributions declare the project's Apache
+2.0 license and include its full text. Dependencies retain their upstream
+terms.
+[Package metadata](../pyproject.toml) · [Apache License 2.0](../LICENSE)
 
 ## Install or build locally
 
@@ -59,7 +61,7 @@ with `PYTHONPATH` for that form.
 | `pilot` | PyArrow `>=18,<30` for pinned local Parquet shards | 26.0.1 in development |
 | `pilot` | Matplotlib `>=3.9,<4` for research plots | 3.11.2 in development |
 | `dev` | pytest `>=8,<10` and Ruff `>=0.9,<1` | 9.2.0 and 0.17.6 in development |
-| Build | setuptools `>=69` | 84.2.1 with pip 26.3 |
+| Build | setuptools `>=77.0.3` | 84.2.1 with pip 26.3 |
 
 Task 021 rebuilt the wheel from the inspected source distribution with
 build isolation. PyTorch, NumPy and PyYAML were resolved from cached wheels

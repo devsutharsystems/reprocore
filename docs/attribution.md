@@ -1,10 +1,16 @@
 # Attribution and redistribution
 
-**OWNER APPROVAL REQUIRED.** The repository has no project `LICENSE` or
-`NOTICE`, project license field or project SPDX headers. Record the owner's
-explicit approval of the terms and scope before publication. Repository
-visibility is a separate decision.
-[GitHub licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository)
+## Project license
+
+The owner confirmed ownership of ReproCore's source, including Codex-generated
+contributions, and approved Apache License 2.0 for ReproCore's own work.
+The project declares `Apache-2.0` in its package metadata and includes the full
+license in both distributions. WikiText-2 and dependencies retain their
+upstream terms. [Apache License 2.0](../LICENSE)
+
+Section 4(d) covers applicable upstream `NOTICE` attributions when distributing
+a derivative of a work supplied with those notices. The source and package
+review found no bundled third-party material requiring a project `NOTICE`.
 
 ## Dataset and research materials
 
@@ -22,7 +28,7 @@ and records the preprocessing and split handling.
 The pinned dataset card metadata lists CC BY-SA 3.0 and GFDL. Its licensing
 section names CC BY-SA 4.0. The applicable version, GFDL version and conditions
 for redistribution of the exact corpus remain unresolved. Obtain a rights
-review before proposing redistribution of that material. The local candidate
+review before proposing redistribution of that material. The release scope
 contains derived study measurements and excludes corpus shards, article text,
 basis bundles and model checkpoints. Review evidence and checkpoint rights
 separately for any future release scope.
@@ -46,39 +52,13 @@ distribution carries its own terms and any bundled component notices.
 | Ruff | MIT for Ruff, with additional third-party notices. [Upstream notice](https://github.com/astral-sh/ruff/blob/main/LICENSE) |
 | setuptools and pip | MIT for each project, with notices for separately bundled code. [setuptools notice](https://raw.githubusercontent.com/pypa/setuptools/main/LICENSE) · [pip notice](https://github.com/pypa/pip/blob/main/LICENSE.txt) |
 
-## License options for owner review
-
-These examples describe choices for the project's own material. The full
-texts govern their respective terms. Dataset and checkpoint rights require
-separate review.
-
-| Option | Consideration |
-| --- | --- |
-| MIT | Permissive reuse with preservation of the copyright and permission notices. [License text](https://opensource.org/license/mit) |
-| Apache 2.0 | Permissive reuse with an express patent grant, conditions for changes and retention of applicable notices. [License text](https://www.apache.org/licenses/LICENSE-2.0) |
-| GPL version 3 | Copyleft terms for conveying covered works, including source availability obligations. [License text](https://opensource.org/license/gpl-3.0) |
-
 ## Owner decisions before publication
 
-All decisions below are **OWNER APPROVAL REQUIRED**.
+The selected plan is a public GitHub repository, `devsutharsystems/reprocore`,
+with proposed tag `v0.1.0`. PyPI publication is deferred. The public source
+includes reports, derived evidence and figures. Cached WikiText-2 shards,
+historical checkpoints, basis bundles and original experiment archives stay
+local.
 
-- [ ] Confirm ownership and contributor permissions for code, configs,
-  documentation, figures and derived evidence. Decide the terms for future
-  contributions.
-- [ ] Approve the project license, copyright notices and scope. Identify any
-  separate terms and required attributions. Apply the approved terms to the
-  repository and distribution metadata before rebuilding.
-- [ ] Approve the dataset citation and attribution wording. Confirm the scope
-  excludes corpus redistribution, or resolve the upstream licensing conflict
-  and applicable obligations before authorizing any broader scope.
-- [ ] Approve the proposed exclusion of historical checkpoints, basis bundles
-  and raw research records, or establish redistribution rights and explicit
-  scope for any proposed inclusion.
-- [ ] Approve the exact public evidence scope, including the derived tables,
-  figures, reports and provenance that would accompany the source.
-- [ ] Approve the package version, release name and any release date. The
-  current metadata is `0.1.0`. Research-engineering v1 names the milestone.
-- [ ] Choose the intended Git remote and GitHub repository visibility, and
-  decide whether to authorize an official GitHub release and tag.
-- [ ] Separately decide whether to publish to a package index, and specify
-  the destination and approved artifacts if so.
+The owner approved the license and release scope. GitHub publication and
+tagging await a separate instruction.
