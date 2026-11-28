@@ -6,7 +6,25 @@ persistent optimizer tensors for higher validation loss relative to full
 AdamW. In one matched WikiText-2 continuation study, a reproducibility-selected
 basis improved mean validation loss over two equal-state references.
 
-## Mechanism
+## Task 025B dynamic allocation
+
+The frozen v6 study tested dynamic reproducibility in a four-seed cohort.
+All 36 continuations completed, with 180 audited validation observations.
+The **preregistered advancement criterion failed**. Mean step-80 differences
+for dynamic reproducibility minus fixed reproducibility and rank-4 refit were
+−0.00115257 and −0.00263559 nats/token, with lower loss on 2/4 and 3/4 seeds,
+respectively. Against full restarted AdamW, the mean gap was +0.04386630
+nats/token and all four seeds favored AdamW.
+
+Dynamic reproducibility made 100 rank changes and 143 selected-state resets.
+It used 209,088 bytes of persistent optimizer tensors, the same as the two
+primary comparators and 70.18% less than restarted full AdamW. The engineering
+results establish exact budget accounting and recorded numerical recovery
+under the frozen CPU setup. The loss results leave the scientific superiority
+hypothesis unconfirmed. [Task 026 assessment](task026_scientific_assessment.md) ·
+[Task 025B evidence](evidence/README.md#task-025b-v6-derived-evidence)
+
+## Fixed-subspace mechanism
 
 For each selected weight matrix, calibrate an orthonormal left basis `U`
 once at a warm checkpoint. Reproducibility selection pairs principal directions
@@ -36,7 +54,7 @@ each continuation. [Optimizer source](../reprocore/optim/fixed_subspace.py) ·
 [Selector source](../reprocore/analysis/predictive.py) ·
 [First-order controls](../reprocore/optim/strong_baselines_optim.py)
 
-## Evidence
+## Historical v0.1.0 evidence
 
 - **Gradient geometry.** On one small model, mean normalized rank-4 subspace
   overlap was 0.5807 at step 80 against a mean of 0.0572 for the matched
@@ -112,11 +130,10 @@ There is no evidence here of lower end-to-end compute, broader optimizer
 superiority, or production performance. [Task 015 FP32 results](task015_column_isotropic_optimizer.md) ·
 [Task 016 independent-seed results](task016_independent_seed_study.md)
 
-The current implementation covers fixed-subspace updates, memory accounting,
-and replay on matched CPU settings. Dynamic allocation, basis refresh, state
-transport and rank redistribution are research proposals. A future scientific
-phase can test longer schedules and more model and corpus families, compare
-alternative low-state optimizers, and measure isolated peak memory and time to
-matched quality. The fixed-state findings do not support adding dynamic
-allocation now. [Task 019 audit and release decision](task019_tradeoff_and_release_readiness.md) ·
+The experimental dynamic implementation adds allocation, basis refresh, exact
+state accounting, and checkpoint recovery on the recorded CPU stack. The
+evaluated policy resets changed selected state. Four seeds, the same tiny
+architecture, and the 80-update continuation constrain comparisons. A future
+preregistered study could measure reset effects, test longer schedules and more
+model and corpus families, and control timing and peak-memory measurements. [Task 019 audit and release decision](task019_tradeoff_and_release_readiness.md) ·
 [Public evidence guide](evidence/README.md)

@@ -102,3 +102,19 @@ It uses `torch.load(..., weights_only=True, map_location="cpu")` and restores
 the model and the Python, NumPy and PyTorch CPU RNG states. Use artifacts
 from trusted sources. Matching CPU replay has local evidence. Cross-version
 checkpoint compatibility remains unverified.
+
+## Experimental dynamic optimizer
+
+`reprocore.optim.dynamic_subspace.DynamicColumnIsotropicProjectedAdamW`
+accepts a dense FP32 CPU model, canonical matrix specifications, owned initial
+bases, training options, a persistent byte budget, and a refresh schedule.
+`refresh()` installs ranks and bases at a scheduled update boundary. When the
+rank and basis bytes are unchanged, it preserves selected state. Changed
+directions or ranks reset both selected moments and their age. Common AdamW
+state continues across refreshes.
+
+Use `memory()` for the persistent tensor ledger and the versioned dynamic
+checkpoint interface for recovery. The recorded real-data study used the pinned
+CPU stack and five designated step-40 recovery receipts. The Task 025B
+advancement criterion failed. [Dynamic API and checkpoint contract](task024_dynamic_optimizer_and_recovery.md) ·
+[Scientific assessment](task026_scientific_assessment.md)
