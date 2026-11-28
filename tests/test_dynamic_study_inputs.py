@@ -1,13 +1,13 @@
 """Task 025 sampling, dataset boundaries and immutable input identity tests."""
 
 import ctypes
+import errno
 import json
 import random
 import subprocess
 from copy import deepcopy
 from hashlib import sha256
 from itertools import chain
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -274,50 +274,60 @@ def test_archived_v2_is_comparison_only_and_all_scientific_fields_must_match(
             key: record_sha256(value) for key, value in scientific.items()
         },
     }
-    with pytest.raises(ValueError, match="v1/v2/v3/v4 are historical"):
+    with pytest.raises(ValueError, match="v1/v2/v3/v4/v5 are historical"):
         study.validate_freeze(tmp_path, {}, None)
     for field in scientific:
         with pytest.raises(ValueError, match=f"differs .* {field}$"):
             study.compare_v2({**scientific, field: None}, tmp_path)
 
-    v4 = tmp_path / "v4"
-    v4.mkdir()
+    v4, v5 = (tmp_path / version for version in ("v4", "v5"))
     runtime = {"cpu": "Apple M2", "memory": "8 GB", "hardware_model": "Mac14,2"}
     monkeypatch.setattr(study, "REFERENCE_V4", v4)
+    monkeypatch.setattr(study, "REFERENCE_V5", v5)
 
-    def write_v4(science):
-        bundle = {"schema": study.V4_SCHEMA, "runtime": runtime, **science}
+    def write_archive(path, schema, science):
+        bundle = {"schema": schema, "runtime": runtime, **science}
         digest = record_sha256(bundle)
-        (v4 / "freeze.json").write_bytes(_json_bytes(bundle))
-        (v4 / "seal.json").write_bytes(
-            _json_bytes({"schema": study.V4_SCHEMA, "freeze_sha256": digest})
+        (path / "freeze.json").write_bytes(_json_bytes(bundle))
+        (path / "seal.json").write_bytes(
+            _json_bytes({"schema": schema, "freeze_sha256": digest})
         )
         return bundle, digest
 
-    bundle, digest = write_v4(scientific)
-    monkeypatch.setitem(study.HISTORICAL_FREEZES, study.V4_SCHEMA, digest)
-    assert study.read_freeze(v4, historical=True) == (bundle, digest)
-    with pytest.raises(ValueError, match="v1/v2/v3/v4 are historical"):
-        study.validate_freeze(v4, {}, None)
+    for path, schema in ((v4, study.V4_SCHEMA), (v5, study.V5_SCHEMA)):
+        path.mkdir()
+        bundle, digest = write_archive(path, schema, scientific)
+        monkeypatch.setitem(study.HISTORICAL_FREEZES, schema, digest)
+        assert study.read_freeze(path, historical=True) == (bundle, digest)
+        with pytest.raises(ValueError, match="v1/v2/v3/v4/v5 are historical"):
+            study.validate_freeze(path, {}, None)
+
     lineage = study._freeze_lineage(scientific, runtime, tmp_path)
     assert lineage["supersedes_freeze_sha256"] == digest
     assert lineage["v2_comparison"] == study.compare_v2(scientific, tmp_path)
-    assert lineage["v4_comparison"] == {
+    assert lineage["v5_comparison"] == {
         "reference_freeze_sha256": digest,
         "matched_fields_sha256": lineage["v2_comparison"]["matched_fields_sha256"],
     }
+    assert (
+        lineage["v4_comparison"]["reference_freeze_sha256"]
+        == study.HISTORICAL_FREEZES[study.V4_SCHEMA]
+    )
     assert lineage["resource_preflight"]["estimator"] == study.ESTIMATOR
     assert lineage["resource_preflight"]["samples"] == list(study.SAMPLES)
     assert lineage["resource_preflight"]["archives_sha256"] == study.ARCHIVES
     for field in runtime:
-        with pytest.raises(ValueError, match="v5 runtime differs"):
+        with pytest.raises(ValueError, match="v6 runtime differs"):
             study._freeze_lineage(scientific, {**runtime, field: "changed"}, tmp_path)
-    _, changed_digest = write_v4({**scientific, "sampling": {}})
-    with pytest.raises(ValueError, match="v1/v2/v3/v4 are historical"):
-        study.read_freeze(v4, historical=True)
-    monkeypatch.setitem(study.HISTORICAL_FREEZES, study.V4_SCHEMA, changed_digest)
-    with pytest.raises(ValueError, match="scientific field differs .* sampling$"):
-        study._freeze_lineage(scientific, runtime, tmp_path)
+    for field in scientific:
+        _, changed_digest = write_archive(
+            v5, study.V5_SCHEMA, {**scientific, field: None}
+        )
+        with pytest.raises(ValueError, match="v1/v2/v3/v4/v5 are historical"):
+            study.read_freeze(v5, historical=True)
+        monkeypatch.setitem(study.HISTORICAL_FREEZES, study.V5_SCHEMA, changed_digest)
+        with pytest.raises(ValueError, match=f"scientific field differs .* {field}$"):
+            study._freeze_lineage(scientific, runtime, tmp_path)
 
 
 @pytest.fixture
@@ -402,9 +412,9 @@ def test_clean_commit_seal_and_validation_recheck_source_and_runtime(
         study, "_freeze_lineage", lambda *_: {"supersedes_freeze_sha256": "archive"}
     )
 
-    def environment(_):
+    def environment(_, **_kwargs):
         runtime_checks.append(1)
-        return {"cpu": "fixture", "threads": 2}
+        return {**MAC_HARDWARE, "threads": 2}
 
     monkeypatch.setattr(study, "environment", environment)
     bundle, _ = study.build_freeze(config, None)
@@ -415,227 +425,178 @@ def test_clean_commit_seal_and_validation_recheck_source_and_runtime(
     assert study.validate_freeze(directory, config, None) == (bundle, digest, None)
     assert runtime_checks == [1, 1]
     monkeypatch.setattr(
-        study, "environment", lambda _: {"cpu": "fixture", "threads": 4}
+        study, "environment", lambda _, **_kwargs: {**MAC_HARDWARE, "threads": 4}
     )
     with pytest.raises(ValueError, match="runtime mismatch"):
         study.validate_freeze(directory, config, None)
 
 
 MAC_HARDWARE = {"cpu": "Apple M2", "memory": "8 GB", "hardware_model": "Mac14,2"}
-MAC_PROFILE = {
-    "chip_type": MAC_HARDWARE["cpu"],
-    "physical_memory": MAC_HARDWARE["memory"],
-    "machine_model": MAC_HARDWARE["hardware_model"],
+NATIVE_VALUES = {
+    b"hw.model": b"Mac14,2\0",
+    b"machdep.cpu.brand_string": b"Apple M2\0",
+    b"hw.memsize": bytes(ctypes.c_uint64(8 * 2**30)),
 }
 
 
-def profile_report(fields):
-    return json.dumps({"SPHardwareDataType": [fields]}).encode()
-
-
 @pytest.fixture
-def hardware_probe(monkeypatch):
+def native_probe(monkeypatch):
     monkeypatch.setattr(study.platform, "system", lambda: "Darwin")
-    study._hardware_identity.cache_clear()
 
-    def install(*results):
-        responses = iter(results)
+    def make_probe(**changes):
         calls = []
+        values = dict(NATIVE_VALUES)
 
-        def probe(args, *, stderr, timeout):
-            assert stderr == subprocess.PIPE
-            calls.append((args, timeout))
-            result = next(responses)
-            if isinstance(result, Exception):
-                raise result
+        def sysctl(name, buffer, size, new_value, new_size):
+            assert new_value is None and new_size == 0
+            calls.append(name)
+            result, error, raw, reported = changes.get(
+                name.decode(), (0, 0, values[name], None)
+            )
+            assert ctypes.get_errno() == 0
+            ctypes.set_errno(error)
+            length = ctypes.cast(size, ctypes.POINTER(ctypes.c_size_t)).contents
+            assert len(raw) <= length.value
+            ctypes.memmove(buffer, raw, len(raw))
+            length.value = len(raw) if reported is None else reported
             return result
 
-        monkeypatch.setattr(study.subprocess, "check_output", probe)
+        def load_library(path, *, use_errno):
+            assert path == "/usr/lib/libSystem.B.dylib" and use_errno
+            return SimpleNamespace(sysctlbyname=sysctl)
+
+        monkeypatch.setattr(macos.ctypes, "CDLL", load_library)
         return calls
 
-    yield install
-    study._hardware_identity.cache_clear()
+    def live_runtime(_, *, hardware_receipt=None):
+        return {
+            **study._hardware_identity(
+                hardware_receipt if hardware_receipt is not None else {}
+            ),
+            "threads": 2,
+        }
+
+    monkeypatch.setattr(study, "environment", live_runtime)
+    return make_probe
 
 
-def test_macos_hardware_probe_caches_complete_primary_evidence(hardware_probe):
-    calls = hardware_probe(profile_report({**MAC_PROFILE, "serial_number": "excluded"}))
-    assert study._hardware_identity() == MAC_HARDWARE
-    assert study._hardware_identity() == MAC_HARDWARE
-    command, timeout = calls[0]
-    assert len(calls) == 1
-    assert command == [
-        "/usr/sbin/system_profiler",
-        "-detailLevel",
-        "mini",
-        "-timeout",
-        "1",
-        "-json",
-        "SPHardwareDataType",
-    ]
-    assert timeout == 3
+def test_mac_identity_is_live_timed_and_records_only_allowed_fields(
+    native_probe, monkeypatch
+):
+    calls = native_probe()
 
+    def forbidden_subprocess(*_args, **_kw):
+        pytest.fail("hardware verification launched a subprocess")
 
-def test_macos_hardware_probe_keeps_intel_cpu_evidence(hardware_probe):
-    profile = {**MAC_PROFILE, "cpu_type": "Intel Core i5"}
-    del profile["chip_type"]
-    hardware_probe(profile_report(profile))
-    assert study._hardware_identity() == {**MAC_HARDWARE, "cpu": "Intel Core i5"}
-
-
-@pytest.mark.parametrize(
-    "failed_primary",
-    [
-        b"{}",
-        b'{"SPHardwareDataType":[]}',
-        b'{"SPHardwareDataType":[{}]}',
-        b'{"SPHardwareDataType":[{}, {}]}',
-        b'{"SPHardwareDataType":[null]}',
-        b"malformed JSON",
-        profile_report({"chip_type": "Apple M2", "machine_model": "Mac14,2"}),
-        profile_report({**MAC_PROFILE, "physical_memory": 8}),
-        subprocess.CalledProcessError(1, "system_profiler"),
-        FileNotFoundError("system_profiler"),
-        subprocess.TimeoutExpired("system_profiler", 3),
-    ],
-)
-def test_macos_hardware_probe_retries_unusable_primary(hardware_probe, failed_primary):
-    calls = hardware_probe(failed_primary, profile_report(MAC_PROFILE))
-    assert study._hardware_identity() == MAC_HARDWARE
-    assert len(calls) == 2 and calls[0] == calls[1]
-
-
-def test_macos_hardware_probe_uses_complete_live_kernel_evidence(hardware_probe):
-    calls = hardware_probe(
-        b"{}", profile_report({"chip_type": "Apple M2"}), _json_bytes(MAC_HARDWARE)
-    )
-    assert study._hardware_identity() == MAC_HARDWARE
-    assert study._hardware_identity() == MAC_HARDWARE
-    assert [timeout for _, timeout in calls] == [3, 3, 2]
-    fallback = calls[-1][0]
-    assert fallback[:3] == [study.sys.executable, "-I", "-S"]
-    assert Path(fallback[3]).name == "_macos_hardware.py"
+    monkeypatch.setattr(study.subprocess, "check_output", forbidden_subprocess)
+    expected = {**MAC_HARDWARE, "threads": 2}
+    receipt = {}
+    for _ in range(2):
+        assert (
+            study.verify_frozen_runtime({}, expected, hardware_receipt=receipt)
+            == expected
+        )
+        assert receipt["status"] == "COMPLETE"
+        assert receipt["identity"] == MAC_HARDWARE
+        assert set(receipt["native_seconds"]) == {
+            "library_load",
+            *(key.decode() for key in NATIVE_VALUES),
+        }
+        assert receipt["query_seconds"] >= 0 and receipt["comparison_seconds"] >= 0
+    assert calls == [b"hw.memsize", b"machdep.cpu.brand_string", b"hw.model"] * 2
+    assert not {"serial_number", "hardware_uuid"}.intersection(receipt)
 
 
 @pytest.mark.parametrize(
-    "bad_key, bad_value, error",
+    "key, response, status, fragment",
     [
-        (None, None, None),
-        (b"hw.model", None, "sysctlbyname hw.model"),
-        (b"hw.model", b"Mac14,2", "invalid string for hw.model"),
         (
-            b"machdep.cpu.brand_string",
-            b"Apple\x00M2\x00",
-            "invalid string for machdep.cpu",
+            "machdep.cpu.brand_string",
+            (-1, errno.ENOENT, b"", 256),
+            "INCOMPLETE",
+            "errno",
         ),
-        (b"hw.memsize", b"\x00", "invalid byte count for hw.memsize"),
-        (b"hw.memsize", bytes(ctypes.c_uint64(8 * 2**30 + 1)), "positive whole MiB"),
+        ("hw.model", (-1, errno.ENOTSUP, b"", 256), "INCOMPLETE", "errno"),
+        ("hw.memsize", (0, 0, b"", None), "INCOMPLETE", "missing bytes"),
+        ("hw.memsize", (0, 0, bytes(8), 8), "INCOMPLETE", "zero physical memory"),
+        (
+            "machdep.cpu.brand_string",
+            (0, 0, b"\0", None),
+            "INCOMPLETE",
+            "empty identity",
+        ),
+        ("hw.model", (-1, errno.EACCES, b"", 256), "FAILED", "errno"),
+        ("hw.model", (-1, 0, b"", 256), "FAILED", "errno missing"),
+        ("hw.model", (1, 0, b"", 256), "FAILED", "invalid return code"),
+        ("hw.model", (0, 0, b"Mac14,2", None), "FAILED", "termination"),
+        ("hw.model", (0, 0, b"Mac14\0,2\0", None), "FAILED", "termination"),
+        ("hw.model", (0, 0, b"\xff\0", None), "FAILED", "non-ASCII"),
+        ("hw.model", (0, 0, b" Mac14,2\0", None), "FAILED", "malformed identity"),
+        ("hw.model", (0, 0, b"Mac14,2\0", 257), "FAILED", "byte count"),
+        ("hw.memsize", (0, 0, b"\x00", None), "FAILED", "byte count"),
+        (
+            "hw.memsize",
+            (0, 0, bytes(ctypes.c_uint64(8 * 2**30 + 1)), 8),
+            "FAILED",
+            "positive whole MiB",
+        ),
     ],
 )
-def test_kernel_helper_reads_and_validates_native_evidence(
-    monkeypatch, bad_key, bad_value, error
+def test_native_errors_keep_partial_timing_and_fail_closed(
+    native_probe, key, response, status, fragment
 ):
-    values = {
-        b"hw.model": b"Mac14,2\x00",
-        b"machdep.cpu.brand_string": b"Apple M2\x00",
-        b"hw.memsize": bytes(ctypes.c_uint64(8 * 2**30)),
-    }
-    if bad_key is not None:
-        values[bad_key] = bad_value
-
-    def sysctl(name, buffer, size, new_value, new_size):
-        assert new_value is None and new_size == 0
-        raw = values[name]
-        if raw is None:
-            return -1
-        length = ctypes.cast(size, ctypes.POINTER(ctypes.c_size_t)).contents
-        assert len(raw) <= length.value
-        ctypes.memmove(buffer, raw, len(raw))
-        length.value = len(raw)
-        return 0
-
-    monkeypatch.setattr(
-        macos.ctypes, "CDLL", lambda *_args, **_kw: SimpleNamespace(sysctlbyname=sysctl)
-    )
-    if error is None:
-        assert macos.kernel_hardware() == MAC_HARDWARE
-    else:
-        with pytest.raises((OSError, ValueError), match=error):
-            macos.kernel_hardware()
+    native_probe(**{key: response})
+    receipt = {}
+    with pytest.raises(macos.HardwareIdentityError, match=fragment):
+        study.verify_frozen_runtime(
+            {}, {**MAC_HARDWARE, "threads": 2}, hardware_receipt=receipt
+        )
+    assert receipt["status"] == status
+    assert key in receipt["native_seconds"]
+    assert "identity" not in receipt
 
 
 @pytest.mark.parametrize(
-    "fallback",
+    "field, key, raw",
     [
-        b"{}",
-        b"[]",
-        b"malformed JSON",
-        _json_bytes({**MAC_HARDWARE, "hardware_model": ""}),
-        _json_bytes({**MAC_HARDWARE, "hardware_model": " \t"}),
-        subprocess.CalledProcessError(1, "kernel helper"),
-        subprocess.TimeoutExpired("kernel helper", 2),
+        ("cpu", "machdep.cpu.brand_string", b"Apple M1\0"),
+        ("hardware_model", "hw.model", b"Mac14,3\0"),
+        ("memory", "hw.memsize", bytes(ctypes.c_uint64(16 * 2**30))),
+        ("threads", None, None),
     ],
 )
-def test_macos_hardware_probe_fails_closed_when_no_probe_is_complete(
-    hardware_probe, fallback
-):
-    calls = hardware_probe(
-        profile_report({"chip_type": "Apple M2", "physical_memory": "8 GB"}),
-        profile_report({"machine_model": "Mac14,2"}),
-        fallback,
-        profile_report(MAC_PROFILE),
-    )
-    with pytest.raises(
-        ValueError, match="could not verify local macOS hardware identity"
-    ) as exc:
-        study._hardware_identity()
-    assert "attempt 1: missing or invalid hardware_model" in str(exc.value)
-    assert "attempt 2: missing or invalid cpu, memory" in str(exc.value)
-    assert "sysctlbyname fallback:" in str(exc.value)
-    assert len(calls) == 3
-    assert study._hardware_identity() == MAC_HARDWARE
-    assert len(calls) == 4  # A failed verification is never cached.
-
-
-@pytest.mark.parametrize(
-    "field, primary_key, conflicting_value",
-    [
-        ("cpu", "chip_type", "Apple M1"),
-        ("memory", "physical_memory", "16 GB"),
-        ("hardware_model", "machine_model", "Mac14,3"),
-    ],
-)
-@pytest.mark.parametrize("fallback", [False, True])
-def test_macos_hardware_probe_rejects_conflicting_live_evidence(
-    hardware_probe, field, primary_key, conflicting_value, fallback
-):
-    first = profile_report({primary_key: conflicting_value})
-    if fallback:
-        calls = hardware_probe(first, b"{}", _json_bytes(MAC_HARDWARE))
-    else:
-        calls = hardware_probe(first, profile_report(MAC_PROFILE))
-    with pytest.raises(
-        ValueError, match=rf"disagrees with earlier evidence for {field}$"
-    ):
-        study._hardware_identity()
-    assert len(calls) == (3 if fallback else 2)
-
-
-@pytest.mark.parametrize("field", list(MAC_HARDWARE))
-def test_freeze_validation_rejects_hardware_mismatch_even_after_fallback(
-    tmp_path, hardware_probe, monkeypatch, field
+def test_freeze_validation_rejects_contradictory_runtime(
+    tmp_path, native_probe, monkeypatch, field, key, raw
 ):
     source = {"sha256": "fixture"}
     config = {"protocol_sha256": "fixture"}
-    runtime = {**MAC_HARDWARE, "threads": 2}
+    runtime = {**MAC_HARDWARE, "threads": 2 if key else 1}
     monkeypatch.setattr(study, "source_identity", lambda: source)
     monkeypatch.setattr(study, "_freeze_lineage", lambda *_: {})
-    monkeypatch.setattr(
-        study, "environment", lambda _: {**study._hardware_identity(), "threads": 2}
-    )
     study.seal_freeze(
         tmp_path / "freeze",
         {"schema": study.FREEZE_SCHEMA, "source": source, "runtime": runtime, **config},
     )
-    hardware_probe(b"{}", b"{}", _json_bytes({**MAC_HARDWARE, field: "changed"}))
-    with pytest.raises(ValueError, match="freeze runtime mismatch"):
-        study.validate_freeze(tmp_path / "freeze", config, None)
+    native_probe(**({key: (0, 0, raw, None)} if key else {}))
+    receipt = {}
+    with pytest.raises(ValueError, match=f"freeze runtime mismatch: {field}$"):
+        study.validate_freeze(
+            tmp_path / "freeze", config, None, hardware_receipt=receipt
+        )
+    assert receipt["status"] == "CONTRADICTORY"
+    assert receipt["mismatched_fields"] == [field]
+    assert "identity" not in receipt
+
+
+def test_kernel_unavailable_is_failed_with_library_timing(native_probe, monkeypatch):
+    native_probe()
+
+    def missing_library(*_args, **_kwargs):
+        raise OSError("failure to load")
+
+    monkeypatch.setattr(macos.ctypes, "CDLL", missing_library)
+    receipt = {}
+    with pytest.raises(macos.HardwareIdentityError, match="cannot load"):
+        study.verify_frozen_runtime({}, MAC_HARDWARE, hardware_receipt=receipt)
+    assert receipt["status"] == "FAILED"
+    assert set(receipt["native_seconds"]) == {"library_load"}

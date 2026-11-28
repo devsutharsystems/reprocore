@@ -2,6 +2,8 @@
 
 import json
 import subprocess
+import sys
+from time import perf_counter
 from types import SimpleNamespace
 
 import pytest
@@ -244,7 +246,10 @@ def test_diagnostic_or_disk_shortage_never_authorizes(measurements):
     assert project(measurements, disk_free=100)["status"] == "BLOCKED"
 
 
-def test_worker_timeout_keeps_manifest_and_terminal_log(tmp_path, monkeypatch):
+@pytest.mark.parametrize("already_verified", [False, True])
+def test_worker_timeout_keeps_manifest_and_terminal_log(
+    tmp_path, monkeypatch, already_verified
+):
     (tmp_path / "receipts").mkdir()
     sample = SAMPLES[0]
     (tmp_path / sample).mkdir()
@@ -260,6 +265,9 @@ def test_worker_timeout_keeps_manifest_and_terminal_log(tmp_path, monkeypatch):
             )
         }
     )
+    prefix = tmp_path / "receipts" / f"{sample}-warm"
+    if already_verified:
+        prefix.with_suffix(".hardware.json").write_text('{"status":"COMPLETE"}')
 
     def interrupted(command, *, stdout, timeout, **kwargs):
         stdout.write(b"partial benchmark output\n")
@@ -268,12 +276,61 @@ def test_worker_timeout_keeps_manifest_and_terminal_log(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.subprocess, "run", interrupted)
     record = cli._measure_role(args, tmp_path, sample, "warm", 9999, True)
     assert record["status"] == "RESOURCE_STOPPED" and record["exit_code"] == 3
-    prefix = tmp_path / "receipts" / f"{sample}-warm"
+    assert record["hardware_verification"]["status"] == (
+        "COMPLETE" if already_verified else "SUPERVISOR_TIMEOUT"
+    )
     assert (
         prefix.with_suffix(".terminal.log").read_bytes()
         == b"partial benchmark output\n"
     )
     assert json.loads(prefix.with_suffix(".process.json").read_bytes()) == record
+
+
+def test_worker_supervisor_terminates_stalled_verification(tmp_path, monkeypatch):
+    args = SimpleNamespace(
+        **{
+            field: tmp_path / field
+            for field in (
+                "bundle",
+                "reference_v2",
+                "corpus",
+                "historical_full",
+                "historical_subset",
+            )
+        }
+    )
+    run = subprocess.run
+
+    def stalled(_command, **kwargs):
+        # Substitute a stalled process without launching the scientific worker.
+        return run([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+
+    monkeypatch.setattr(cli.subprocess, "run", stalled)
+    record = cli._invoke(args, "warm", tmp_path, perf_counter() + 0.5, 260)
+    assert record["exit_code"] == 3 and record["status"] == "RESOURCE_STOPPED"
+    assert record["hardware_verification"]["status"] == "SUPERVISOR_TIMEOUT"
+    assert json.loads((tmp_path / "worker-warm-260.json").read_bytes()) == record
+
+
+def test_worker_cannot_succeed_without_live_hardware_receipt(tmp_path, monkeypatch):
+    args = SimpleNamespace(
+        **{
+            field: tmp_path / field
+            for field in (
+                "bundle",
+                "reference_v2",
+                "corpus",
+                "historical_full",
+                "historical_subset",
+            )
+        }
+    )
+    monkeypatch.setattr(
+        cli.subprocess, "run", lambda *_args, **_kw: SimpleNamespace(returncode=0)
+    )
+    record = cli._invoke(args, "warm", tmp_path, perf_counter() + 30, 260)
+    assert record["exit_code"] == 2 and record["status"] == "FAILED"
+    assert record["hardware_verification"]["status"] == "INCOMPLETE"
 
 
 @pytest.mark.parametrize("invalid_payload", [b"[]", b'{"invalid": NaN}', b"malformed"])

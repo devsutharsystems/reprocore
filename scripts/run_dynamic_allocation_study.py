@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -62,6 +63,7 @@ from reprocore.optim.dynamic_study_inputs import (
     run_matrix,
     seal_freeze,
     validate_freeze,
+    verify_frozen_runtime,
 )
 from reprocore.optim.dynamic_study_preflight import (
     DIAGNOSTIC_SECONDS,
@@ -79,8 +81,8 @@ from reprocore.optim.dynamic_study_report import (
     report_results,
 )
 
-DEFAULT = ROOT / "results/task025_dynamic_study/v5"
-DIAGNOSTICS = DEFAULT.with_name("v5-diagnostics")
+DEFAULT = ROOT / "results/task025_dynamic_study/v6"
+DIAGNOSTICS = DEFAULT.with_name("v6-diagnostics")
 BENCHMARK_RECEIPT = "reprocore.task025.complete_role_measurement.v1"
 APPROVAL_SCHEMA = "reprocore.task025.stage_b_approval.v1"
 
@@ -162,11 +164,43 @@ def arguments():
     return parser.parse_args()
 
 
-def verified(args, config):
+def verified(args, config, *, hardware_receipt=None):
     corpus = load_corpus(
         config, args.corpus, args.historical_full, args.historical_subset
     )
-    return validate_freeze(args.bundle, config, corpus, args.reference_v2)
+    return validate_freeze(
+        args.bundle,
+        config,
+        corpus,
+        args.reference_v2,
+        hardware_receipt=hardware_receipt,
+    )
+
+
+@contextmanager
+def _record_hardware(path):
+    receipt = {"status": "INCOMPLETE"}
+    try:
+        yield receipt
+    finally:
+        _publish_manifest(path, receipt)
+
+
+def _read_worker_hardware(path, timed_out):
+    try:
+        receipt = read_json(path)
+    except FileNotFoundError:
+        return {"status": "SUPERVISOR_TIMEOUT" if timed_out else "INCOMPLETE"}
+    except (OSError, ValueError):
+        return {"status": "FAILED", "reason": "unreadable hardware receipt"}
+    if not isinstance(receipt, dict) or receipt.get("status") not in (
+        "COMPLETE",
+        "INCOMPLETE",
+        "CONTRADICTORY",
+        "FAILED",
+    ):
+        return {"status": "FAILED", "reason": "invalid hardware receipt"}
+    return receipt
 
 
 def gate(args, digest):
@@ -198,6 +232,7 @@ def gate(args, digest):
 
 
 def _invoke(args, operation, root, deadline, seed, arm=None):
+    name = "-".join((operation, str(seed), *([arm] if arm else [])))
     command = [
         sys.executable,
         str(Path(__file__).resolve()),
@@ -233,6 +268,7 @@ def _invoke(args, operation, root, deadline, seed, arm=None):
         )
     started = perf_counter()
     reason = None
+    timed_out = False
     try:
         remaining = deadline - started
         if remaining <= 0:
@@ -252,7 +288,10 @@ def _invoke(args, operation, root, deadline, seed, arm=None):
         code = result.returncode
     except subprocess.TimeoutExpired:
         code, reason = 3, "aggregate wall clock ceiling reached in a worker"
-    name = "-".join((operation, str(seed), *([arm] if arm else [])))
+        timed_out = True
+    hardware = _read_worker_hardware(root / f"hardware-{name}.json", timed_out)
+    if code == 0 and hardware["status"] != "COMPLETE":
+        code, reason = 2, "worker returned without complete hardware verification"
     record = {
         "schema": RUN_SCHEMA,
         "operation": operation,
@@ -261,6 +300,7 @@ def _invoke(args, operation, root, deadline, seed, arm=None):
         "exit_code": code,
         "elapsed_seconds": perf_counter() - started,
         "reason": reason,
+        "hardware_verification": hardware,
         "status": "RESOURCE_STOPPED" if code == 3 else "FAILED" if code else "COMPLETE",
     }
     _publish_manifest(root / f"worker-{name}.json", record)
@@ -370,7 +410,9 @@ def _worker(args, config):
     operation, root, seed = args.operation, args.root, args.seed
     budget = ResourceBudget(root, config["limits"], args.deadline)
     budget.check()
-    bundle, digest, inputs = verified(args, config)
+    name = "-".join((operation, str(seed), *([args.arm] if args.arm else [])))
+    with _record_hardware(root / f"hardware-{name}.json") as hardware:
+        bundle, digest, inputs = verified(args, config, hardware_receipt=hardware)
     budget.check()
     if seed not in config["initialization_seeds"]:
         raise ValueError("worker seed outside the scientific cohort")
@@ -693,14 +735,18 @@ def _benchmark_worker(args, config):
             raise ValueError("benchmark worker differs from predeclared plan")
         budget = ResourceBudget(root, config["limits"], args.deadline)
         budget.check()
-        if args.diagnostic_only:
-            bundle, digest = read_freeze(REFERENCE_V4, historical=True)
-            if _json_bytes(environment(config)) != _json_bytes(bundle["runtime"]):
-                raise ValueError("diagnostic runtime differs from archived v4")
-            source = _benchmark_source(bundle)
-        else:
-            bundle, digest, _ = verified(args, config)
-            source = bundle["source"]
+        with _record_hardware(
+            root / "receipts" / f"{sample}-{role}.hardware.json"
+        ) as hardware:
+            if args.diagnostic_only:
+                bundle, digest = read_freeze(REFERENCE_V4, historical=True)
+                verify_frozen_runtime(
+                    config, bundle["runtime"], hardware_receipt=hardware
+                )
+                source = _benchmark_source(bundle)
+            else:
+                bundle, digest, _ = verified(args, config, hardware_receipt=hardware)
+                source = bundle["source"]
         if digest != plan["freeze_sha256"] or source != plan["source"]:
             raise ValueError("benchmark source or freeze changed while measuring")
         if role == "supervisor":
@@ -825,6 +871,7 @@ def _measure_role(args, root, sample, role, deadline, diagnostic_only):
     ]
     if diagnostic_only:
         command.append("--diagnostic-only")
+    timed_out = False
     with (root / "receipts" / f"{prefix}.terminal.log").open("xb") as log:
         started = perf_counter()
         try:
@@ -839,6 +886,7 @@ def _measure_role(args, root, sample, role, deadline, diagnostic_only):
             code, reason = result.returncode, None
         except subprocess.TimeoutExpired:
             code, reason = 3, "benchmark wall-clock deadline"
+            timed_out = True
         except OSError as exc:
             code, reason = 2, str(exc)
         elapsed = perf_counter() - started
@@ -852,6 +900,13 @@ def _measure_role(args, root, sample, role, deadline, diagnostic_only):
         )  # Reject invalid numbers before writing the derived process receipt.
     except (OSError, ValueError, TypeError) as exc:
         receipt, reason = {}, f"invalid benchmark receipt: {exc}"
+    hardware = _read_worker_hardware(
+        root / "receipts" / f"{prefix}.hardware.json", timed_out
+    )
+    if code == 0 and hardware["status"] != "COMPLETE":
+        code = 2
+        if reason is None:
+            reason = "worker returned without complete hardware verification"
     if code != 0 or any(
         receipt.get(key) != value
         for key, value in {
@@ -868,16 +923,24 @@ def _measure_role(args, root, sample, role, deadline, diagnostic_only):
         "exit_code": code,
         "artifact_bytes": tree_bytes(folder) - before,
         "process_failure": reason,
+        "hardware_verification": hardware,
     }
     _publish_manifest(root / "receipts" / f"{prefix}.process.json", record)
     return record
+
+
+def _historical_output(path):
+    return any(
+        path.is_relative_to(DEFAULT.with_name(name))
+        for name in ("v1", "v2", "v3", "v4", "v5", "v5-diagnostics")
+    )
 
 
 def _preflight(args, bundle, digest, *, diagnostic_only):
     root = args.output.resolve()
     if diagnostic_only and not root.is_relative_to(DIAGNOSTICS):
         raise ValueError(f"diagnose-preflight output must be below {DIAGNOSTICS}")
-    if any(root.is_relative_to(DEFAULT.with_name(f"v{i}")) for i in range(1, 5)):
+    if _historical_output(root):
         raise ValueError("archived result directories are read-only")
     config = bundle["config"]
     roles = workload(bundle, REFRESH_MODES)
@@ -1166,6 +1229,8 @@ def main():
             emit({"status": "MATCH", "authority": "comparison_only", **comparison})
             return 0
         if args.command == "freeze-inputs":
+            if _historical_output(args.bundle.resolve()):
+                raise ValueError("archived result directories are read-only")
             if args.bundle.exists():
                 raise FileExistsError(
                     f"frozen input directory already exists: {args.bundle}"

@@ -6,12 +6,11 @@ import os
 import platform
 import random
 import subprocess
-import sys
 from collections import defaultdict
 from dataclasses import asdict, dataclass
-from functools import cache
 from hashlib import new, sha256
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import torch
@@ -25,6 +24,7 @@ from reprocore.data.wikitext import (
 )
 from reprocore.models.transformer import Transformer, TransformerConfig
 
+from ._macos_hardware import HardwareIdentityError, kernel_hardware
 from .dynamic_allocation import (
     MatrixChoices,
     MatrixSpec,
@@ -49,18 +49,21 @@ CONFIG_SHA256 = "a4da010d465a2c57823d2d9fd6e1383628a170ff2dd14c495f53f85c735c64c
 PROTOCOL = "docs/task022_dynamic_evaluation_protocol.md"
 DESIGN = "docs/task022_dynamic_allocation_design.md"
 SCRIPT = "scripts/run_dynamic_allocation_study.py"
-FREEZE_SCHEMA = "reprocore.task025.freeze.v5"
+FREEZE_SCHEMA = "reprocore.task025.freeze.v6"
 V3_SCHEMA = "reprocore.task025.freeze.v3"
 V4_SCHEMA = "reprocore.task025.freeze.v4"
+V5_SCHEMA = "reprocore.task025.freeze.v5"
 HISTORICAL_FREEZES = {
     "reprocore.task025.freeze.v1": "ff1426c7eed66a82f13b084b337f744b282da1e6a2fb0029c7f919bcdceec8b4",
     "reprocore.task025.freeze.v2": "c3171c58742b51013b2970ec3d1d410ac1f82b1c1be23be429aacebef8f55ace",
     V3_SCHEMA: "fecb7c23b275621c60554255a379c3dc58f845078c32886c71a534e5d6250d5c",
     V4_SCHEMA: "eaab2bd1cacef7bcf6ed3fae88b1cad21507019b1df2ae9566657e1c5f69f7c9",
+    V5_SCHEMA: "cfc33bac27fb9dbe4e12de495e5fbf4a6b3996d501555f2eae7ea2a037d86c4b",
 }
 REFERENCE_SCHEMA = "reprocore.task025.freeze.v2"
 REFERENCE_V2 = ROOT / "results/task025_dynamic_study/v2/inputs"
 REFERENCE_V4 = ROOT / "results/task025_dynamic_study/v4/inputs"
+REFERENCE_V5 = ROOT / "results/task025_dynamic_study/v5/inputs"
 REFRESH_MODES = {"refit", "reproducibility", "pooled", "random"}
 HARDWARE_FIELDS = ("cpu", "memory", "hardware_model")
 
@@ -94,90 +97,20 @@ def configure_runtime(config):
     torch.set_float32_matmul_precision("highest")
 
 
-def _profiler_hardware():
-    raw = subprocess.check_output(
-        [
-            "/usr/sbin/system_profiler",
-            "-detailLevel",
-            "mini",
-            "-timeout",
-            "1",
-            "-json",
-            "SPHardwareDataType",
-        ],
-        stderr=subprocess.PIPE,
-        timeout=3,
-    )
-    report = json.loads(raw)
-    records = report.get("SPHardwareDataType") if isinstance(report, dict) else None
-    if (
-        not isinstance(records, list)
-        or len(records) != 1
-        or not isinstance(records[0], dict)
-    ):
-        raise ValueError("expected exactly one SPHardwareDataType record")
-    record = records[0]
-    return {
-        "cpu": record.get("chip_type", record.get("cpu_type")),
-        "memory": record.get("physical_memory"),
-        "hardware_model": record.get("machine_model"),
-    }
+def _hardware_identity(receipt):
+    started = perf_counter()
+    timings = receipt["native_seconds"] = {}
+    try:
+        if platform.system() != "Darwin":
+            raise HardwareIdentityError(
+                "INCOMPLETE", "Task 025 hardware verification requires macOS"
+            )
+        return kernel_hardware(timings)
+    finally:
+        receipt["query_seconds"] = perf_counter() - started
 
 
-def _kernel_hardware():
-    helper = Path(__file__).with_name("_macos_hardware.py")
-    raw = subprocess.check_output(
-        [sys.executable, "-I", "-S", str(helper)],
-        stderr=subprocess.PIPE,
-        timeout=2,
-    )
-    facts = json.loads(raw)
-    if not isinstance(facts, dict) or facts.keys() != set(HARDWARE_FIELDS):
-        raise ValueError("invalid sysctlbyname hardware record")
-    return facts
-
-
-@cache
-def _hardware_identity():
-    if platform.system() != "Darwin":
-        return {"cpu": platform.processor(), "memory": None}
-    evidence = {}
-    failures = []
-    for label, probe in (
-        ("system_profiler attempt 1", _profiler_hardware),
-        ("system_profiler attempt 2", _profiler_hardware),
-        ("sysctlbyname fallback", _kernel_hardware),
-    ):
-        try:
-            facts = probe()
-        except (subprocess.SubprocessError, OSError, ValueError) as exc:
-            failures.append(f"{label}: {exc}")
-            continue
-        missing = []
-        for field in HARDWARE_FIELDS:
-            value = facts.get(field)
-            if (
-                not isinstance(value, str)
-                or not value
-                or not value.isprintable()
-                or value != value.strip()
-            ):
-                missing.append(field)
-                continue
-            if evidence.setdefault(field, value) != value:
-                raise ValueError(
-                    f"could not verify local macOS hardware identity: "
-                    f"{label} disagrees with earlier evidence for {field}"
-                )
-        if not missing:
-            return facts
-        failures.append(f"{label}: missing or invalid {', '.join(missing)}")
-    raise ValueError(
-        "could not verify local macOS hardware identity: " + "; ".join(failures)
-    )
-
-
-def environment(config):
+def environment(config, *, hardware_receipt=None):
     identity = runtime_identity()
     if any(
         identity[key] != value
@@ -191,13 +124,51 @@ def environment(config):
 
     return {
         **identity,
-        **_hardware_identity(),
+        **_hardware_identity({} if hardware_receipt is None else hardware_receipt),
         "torch_build": torch.__config__.show(),
         "torch_parallel": torch.__config__.parallel_info(),
         "numpy_build": np.show_config(mode="dicts"),
         "pyarrow": pyarrow.__version__,
         "device": "cpu",
     }
+
+
+def verify_frozen_runtime(config, expected, *, hardware_receipt=None):
+    """Collect fresh live evidence, then match the entire sealed runtime."""
+    receipt = {} if hardware_receipt is None else hardware_receipt
+    receipt.clear()
+    receipt.update(status="INCOMPLETE", method="in_process_sysctlbyname")
+    try:
+        actual = environment(config, hardware_receipt=receipt)
+        started = perf_counter()
+        try:
+            mismatch = _json_bytes(actual) != _json_bytes(expected)
+            if mismatch:
+                fields = [
+                    field
+                    for field in sorted(actual.keys() | expected.keys())
+                    if field not in actual
+                    or field not in expected
+                    or _json_bytes(actual[field]) != _json_bytes(expected[field])
+                ]
+                receipt["mismatched_fields"] = fields
+                raise HardwareIdentityError(
+                    "CONTRADICTORY", "freeze runtime mismatch: " + ", ".join(fields)
+                )
+        finally:
+            receipt["comparison_seconds"] = perf_counter() - started
+        receipt["identity"] = {field: actual[field] for field in HARDWARE_FIELDS}
+    except (ValueError, OSError, RuntimeError, TypeError, KeyError, ImportError) as exc:
+        receipt["status"] = (
+            exc.status if isinstance(exc, HardwareIdentityError) else "FAILED"
+        )
+        if isinstance(exc, HardwareIdentityError):
+            receipt["reason"] = str(exc)
+        else:
+            receipt["reason"] = type(exc).__name__
+        raise
+    receipt["status"] = "COMPLETE"
+    return actual
 
 
 def _git(*args):
@@ -690,18 +661,29 @@ def compare_v2(scientific, reference_v2):
 def _freeze_lineage(scientific, runtime, reference_v2):
     v2 = compare_v2(scientific, reference_v2)
     v4, digest = read_freeze(REFERENCE_V4, historical=True)
-    if v4["schema"] != V4_SCHEMA:
-        raise ValueError("v5 freeze requires the archived v4 input seal")
-    if _json_bytes(runtime) != _json_bytes(v4["runtime"]):
-        raise ValueError("v5 runtime differs from the archived v4 seal")
+    v5, predecessor = read_freeze(REFERENCE_V5, historical=True)
+    if v4["schema"] != V4_SCHEMA or v5["schema"] != V5_SCHEMA:
+        raise ValueError("v6 freeze requires the archived v4 and v5 input seals")
+    if _json_bytes(runtime) != _json_bytes(v5["runtime"]) or _json_bytes(
+        runtime
+    ) != _json_bytes(v4["runtime"]):
+        raise ValueError("v6 runtime differs from the archived v4 or v5 seal")
     hashes = v2["matched_fields_sha256"]
     for field in hashes:
         if _json_bytes(scientific[field]) != _json_bytes(v4[field]):
             raise ValueError(
                 f"scientific field differs from the archived v4 seal: {field}"
             )
+        if _json_bytes(scientific[field]) != _json_bytes(v5[field]):
+            raise ValueError(
+                f"scientific field differs from the archived v5 seal: {field}"
+            )
     return {
-        "supersedes_freeze_sha256": digest,
+        "supersedes_freeze_sha256": predecessor,
+        "v5_comparison": {
+            "reference_freeze_sha256": predecessor,
+            "matched_fields_sha256": hashes,
+        },
         "v2_comparison": v2,
         "v4_comparison": {
             "reference_freeze_sha256": digest,
@@ -742,7 +724,7 @@ def seal_freeze(directory, bundle, reference_v2=REFERENCE_V2):
     lineage = _freeze_lineage(bundle, bundle["runtime"], reference_v2)
     if any(bundle.get(key) != value for key, value in lineage.items()):
         raise ValueError(
-            "scientific freeze is missing verified v5 lineage or estimator provenance"
+            "scientific freeze is missing verified v6 lineage or estimator provenance"
         )
     directory.mkdir()
     digest = _publish_manifest(directory / "freeze.json", bundle)
@@ -761,7 +743,7 @@ def read_freeze(directory, *, historical=False):
         not historical or HISTORICAL_FREEZES.get(schema) != seal["freeze_sha256"]
     ):
         raise ValueError(
-            "invalid input seal format for this operation; v1/v2/v3/v4 are historical"
+            "invalid input seal format for this operation; v1/v2/v3/v4/v5 are historical"
         )
     bundle = _verified_json(directory / "freeze.json", seal["freeze_sha256"])
     if bundle.get("schema") != schema or record_sha256(bundle) != seal["freeze_sha256"]:
@@ -769,16 +751,18 @@ def read_freeze(directory, *, historical=False):
     return bundle, seal["freeze_sha256"]
 
 
-def validate_freeze(directory, config, corpus, reference_v2=REFERENCE_V2):
+def validate_freeze(
+    directory, config, corpus, reference_v2=REFERENCE_V2, *, hardware_receipt=None
+):
     bundle, digest = read_freeze(directory)
     if bundle["protocol_sha256"] != config["protocol_sha256"]:
         raise ValueError("freeze protocol hash mismatch")
     source = source_identity()
     if bundle["source"] != source:
         raise ValueError("freeze source fingerprint or Git HEAD mismatch")
-    runtime = environment(config)
-    if _json_bytes(bundle["runtime"]) != _json_bytes(runtime):
-        raise ValueError("freeze runtime mismatch")
+    runtime = verify_frozen_runtime(
+        config, bundle["runtime"], hardware_receipt=hardware_receipt
+    )
     scientific, inputs = build_scientific_inputs(config, corpus)
     expected = _freeze_bundle(scientific, source, runtime, reference_v2)
     if _json_bytes(bundle) != _json_bytes(expected):
