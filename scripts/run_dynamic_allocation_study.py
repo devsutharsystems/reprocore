@@ -71,6 +71,7 @@ from reprocore.optim.dynamic_study_preflight import (
     ESTIMATOR,
     PREFLIGHT_SCHEMA,
     SAMPLES,
+    TIMING_BOUND,
     estimate_cohort,
     historical_measurements,
     workload,
@@ -203,13 +204,25 @@ def _read_worker_hardware(path, timed_out):
     return receipt
 
 
-def gate(args, digest):
+def gate(args, digest, limits):
     preflight = read_json(args.preflight_record)
     approval = read_json(args.approval)
+    projections = (
+        preflight.get("estimated_wall_seconds"),
+        preflight.get("holdout_projection_seconds"),
+    )
     if (
         preflight.get("schema") != PREFLIGHT_SCHEMA
         or preflight.get("status") != "READY"
         or preflight.get("estimator") != ESTIMATOR
+        or preflight.get("timing_bound") != TIMING_BOUND
+        or preflight.get("sampling_plan") != list(SAMPLES)
+        or preflight.get("limits") != limits
+        or any(
+            type(seconds) not in {int, float}
+            or not 0 < seconds <= limits["wall_seconds"]
+            for seconds in projections
+        )
         or preflight.get("diagnostic_only") is not False
         or preflight.get("holdout_verified") is not True
         or preflight.get("freeze_sha256") != digest
@@ -416,7 +429,7 @@ def _worker(args, config):
     budget.check()
     if seed not in config["initialization_seeds"]:
         raise ValueError("worker seed outside the scientific cohort")
-    approval = gate(args, digest)
+    approval = gate(args, digest, config["limits"])
     lock = (
         None
         if operation in {"warm", "warm-replay"}
@@ -967,7 +980,10 @@ def _preflight(args, bundle, digest, *, diagnostic_only):
             "diagnostic_worker_seconds": DIAGNOSTIC_WORKER_SECONDS
             if diagnostic_only
             else None,
-            "timing_bound": "development role phase maxima with pinned v4 floors; holdout verifies complete role wall and validation block and pass",
+            "timing_bound": TIMING_BOUND,
+            "limits": config["limits"],
+            "safety_multiplier": config["preflight"]["safety_multiplier"],
+            "fixed_overhead_seconds": config["preflight"]["fixed_overhead_seconds"],
             "declared_at_utc": datetime.now(UTC).isoformat(),
         },
     )
@@ -986,6 +1002,32 @@ def _preflight(args, bundle, digest, *, diagnostic_only):
             records = samples[sample] = {}
             for role in roles:
                 budget.check()
+                if role == "audit":
+                    incomplete = [
+                        name
+                        for name in roles
+                        if (
+                            name in {"warm", "warm-replay"}
+                            or name.startswith(("arm-", "replay-"))
+                        )
+                        and records.get(name, {}).get("status") != "COMPLETE"
+                    ]
+                    if incomplete:
+                        record = {
+                            "schema": BENCHMARK_RECEIPT,
+                            "sample": sample,
+                            "role": role,
+                            "status": "FAILED",
+                            "exit_code": None,
+                            "failure": "audit not launched because benchmark dependencies were incomplete",
+                            "failed_dependencies": incomplete,
+                        }
+                        _publish_manifest(
+                            root / "receipts" / f"{sample}-{role}.process.json", record
+                        )
+                        records[role] = record
+                        budget.check_artifacts()
+                        continue
                 role_deadline = (
                     min(deadline, perf_counter() + DIAGNOSTIC_WORKER_SECONDS)
                     if diagnostic_only
@@ -1004,6 +1046,7 @@ def _preflight(args, bundle, digest, *, diagnostic_only):
                         f"{sample}/{role} reached benchmark resource limit"
                     )
                 budget.check_artifacts()
+        budget.check()
     except ResourceStop as exc:
         stopped = str(exc)
     result = estimate_cohort(
@@ -1038,8 +1081,8 @@ def _preflight(args, bundle, digest, *, diagnostic_only):
 
 
 def _prepare_warm(args, bundle, digest, started):
-    approval = gate(args, digest)
     config = bundle["config"]
+    approval = gate(args, digest, config["limits"])
     root = args.output
     root.parent.mkdir(parents=True, exist_ok=True)
     root.mkdir()
@@ -1091,8 +1134,8 @@ def _record_run_worker_failure(root, plan, job, digest):
 
 
 def _cohort(args, bundle, digest, started):
-    approval = gate(args, digest)
     config = bundle["config"]
+    approval = gate(args, digest, config["limits"])
     root = args.output
     lock = _warm_lock(root, bundle, digest, approval)
     deadline = started + config["limits"]["wall_seconds"] - lock["elapsed_seconds"]

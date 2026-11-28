@@ -41,7 +41,7 @@ from .dynamic_checkpoint import (
     runtime_identity,
 )
 from .dynamic_runner import FrozenBatches, _batch_hashes
-from .dynamic_study_preflight import ARCHIVES, ESTIMATOR, SAMPLES
+from .dynamic_study_preflight import ARCHIVES, ESTIMATOR, SAMPLES, TIMING_BOUND
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = "configs/wikitext2_dynamic_allocation_study_v1.json"
@@ -693,6 +693,7 @@ def _freeze_lineage(scientific, runtime, reference_v2):
             "estimator": ESTIMATOR,
             "samples": list(SAMPLES),
             "archives_sha256": ARCHIVES,
+            "timing_bound": TIMING_BOUND,
         },
     }
 

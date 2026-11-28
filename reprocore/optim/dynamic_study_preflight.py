@@ -1,11 +1,14 @@
-"""Operation counts and fail-closed resource bounds for Task 025 v5."""
+"""Operation counts and whole-cohort resource acceptance for Task 025."""
 
 import json
 import math
 from hashlib import sha256
 
-PREFLIGHT_SCHEMA = "reprocore.task025.preflight.v5"
-ESTIMATOR = "reprocore.task025.complete_role_blocks.v1"
+PREFLIGHT_SCHEMA = "reprocore.task025.preflight.v6"
+ESTIMATOR = "reprocore.task025.whole_cohort_blocks.v1"
+TIMING_BOUND = (
+    "fixed cohort ceiling for independent holdout and all-observed phase envelope"
+)
 SAMPLES = ("development-1", "development-2", "holdout-1")
 DIAGNOSTIC_SECONDS = 300
 DIAGNOSTIC_WORKER_SECONDS = 30
@@ -236,14 +239,21 @@ def estimate_cohort(
         settings["fixed_overhead_seconds"],
     )
     blockers = []
-    bounds, observations, normal, stress, holdout, size = {}, {}, {}, {}, {}, {}
+    bounds, observations, normal, development_stress, stress, size = (
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+    )
     rss = max(history["rss"], supervisor_rss)
     for sample_records in samples.values():
         for receipt in sample_records.values():
-            peak = receipt.get("peak_rss_bytes")
+            peak = receipt.get("peak_rss_bytes") if isinstance(receipt, dict) else None
             if type(peak) is int and peak > 0:
                 rss = max(rss, peak)
-    if set(samples) != set(SAMPLES) or any(
+    if set(samples) - set(SAMPLES) or any(
         set(group) - set(roles) for group in samples.values()
     ):
         blockers.append("unexpected timing sample or role")
@@ -253,8 +263,21 @@ def estimate_cohort(
             try:
                 receipt = samples.get(sample, {}).get(name)
                 if not isinstance(receipt, dict) or receipt.get("status") != "COMPLETE":
+                    if (
+                        name == "audit"
+                        and isinstance(receipt, dict)
+                        and receipt.get("failed_dependencies")
+                    ):
+                        raise ValueError(
+                            "incomplete audit dependencies: "
+                            + ", ".join(receipt["failed_dependencies"])
+                        )
                     raise ValueError(
                         f"missing or failed benchmark: {receipt.get('status') if isinstance(receipt, dict) else None}"
+                    )
+                if receipt.get("exit_code", 0) != 0:
+                    raise ValueError(
+                        "benchmark reported COMPLETE with an unsuccessful exit code"
                     )
                 peak, artifact = receipt["peak_rss_bytes"], receipt["artifact_bytes"]
                 if (
@@ -264,7 +287,11 @@ def estimate_cohort(
                     or artifact < 0
                 ):
                     raise ValueError("invalid resource observations")
-                work = _duration(receipt["work_seconds"])
+                work = (
+                    _duration(receipt["work_seconds"])
+                    if name == "supervisor"
+                    else _positive_duration(receipt["work_seconds"])
+                )
                 elapsed = _positive_duration(receipt["elapsed_seconds"])
                 setup = (
                     elapsed
@@ -273,6 +300,8 @@ def estimate_cohort(
                 )
                 _duration(setup)
                 rows = receipt["timing_rows"]
+                if not isinstance(rows, list):
+                    raise TypeError("timing rows must be a list")
                 phases = ledger(
                     spec,
                     rows,
@@ -291,18 +320,28 @@ def estimate_cohort(
                 }
             except (KeyError, TypeError, ValueError, OverflowError) as exc:
                 blockers.append(f"{sample}/{name}: {exc}")
-        if any(sample not in measured for sample in SAMPLES[:-1]):
+        if measured:
+            size[name] = spec["count"] * max(
+                block["artifact"] for block in measured.values()
+            )
+        if not all(sample in measured for sample in SAMPLES[:-1]):
             continue
-        development = [measured[s] for s in SAMPLES[:-1]]
+        development = [measured[sample] for sample in SAMPLES[:-1]]
         floors = history["floors"][name]
-        upper = {
+        development_upper = {
             key: max(
                 _duration(floors.get(key, 0)),
                 *(block["phases"][key] for block in development),
             )
             for key in PHASES
         }
-        cap = math.fsum(upper.values())
+        upper = {
+            key: max(
+                development_upper[key],
+                *(block["phases"][key] for block in measured.values()),
+            )
+            for key in PHASES
+        }
         count = spec["count"]
         pass_count = len(spec["validation"])
         pass_upper = max(
@@ -313,27 +352,23 @@ def estimate_cohort(
         exceeds = []
         if independent is not None:
             if (
-                independent["phases"]["validation"] > upper["validation"]
+                independent["phases"]["validation"] > development_upper["validation"]
                 or independent["max_validation_pass_seconds"] > pass_upper
             ):
                 exceeds.append("validation")
-            if independent["wall"] > cap:
+            if independent["wall"] > math.fsum(development_upper.values()):
                 exceeds.append("complete wall")
-            if exceeds:
-                blockers.append(
-                    f"holdout exceeds development bound for {name}: {', '.join(exceeds)}"
-                )
-            holdout[name] = count * independent["wall"]
+            stress[name] = count * math.fsum(upper.values())
         bounds[name] = {
             "phase_upper_seconds": upper,
-            "complete_upper_seconds": cap,
+            "complete_upper_seconds": math.fsum(upper.values()),
+            "development_phase_upper_seconds": development_upper,
             "validation_pass_upper_seconds": pass_upper,
             "holdout_measured": independent is not None,
             "holdout_exceeds": exceeds,
         }
         normal[name] = count * max(block["wall"] for block in development)
-        stress[name] = count * cap
-        size[name] = count * max(block["artifact"] for block in measured.values())
+        development_stress[name] = count * math.fsum(development_upper.values())
 
     def total(components):
         return (
@@ -343,7 +378,19 @@ def estimate_cohort(
         )
 
     projected = total(stress)
-    holdout_projection = total(holdout)
+    panel_projections = {
+        sample: total(
+            {
+                name: roles[name]["count"] * measured[sample]["wall"]
+                for name, measured in observations.items()
+                if sample in measured
+            }
+        )
+        for sample in SAMPLES
+    }
+    # This is a complete held-out panel scored against a fixed budget. Role
+    # excursions remain diagnostic, and their phase costs enter the stress bound.
+    holdout_projection = panel_projections[SAMPLES[-1]]
     artifact = (
         max(history["artifacts"], sum(size.values()))
         if len(size) == len(roles)
@@ -359,11 +406,12 @@ def estimate_cohort(
         blockers.append("projected artifacts exceed frozen allowance or available disk")
     if diagnostic_only:
         blockers.append(
-            "engineering diagnostic only: fresh source-bound v5 preflight required"
+            "engineering diagnostic only: fresh source-bound v6 preflight required"
         )
     return {
         "schema": PREFLIGHT_SCHEMA,
         "estimator": ESTIMATOR,
+        "timing_bound": TIMING_BOUND,
         "status": "BLOCKED" if blockers else "READY",
         "blockers": blockers,
         "diagnostic_only": diagnostic_only,
@@ -374,10 +422,12 @@ def estimate_cohort(
         "observations": observations,
         "historical": history,
         "estimated_wall_seconds": projected,
+        "panel_projection_seconds": panel_projections,
         "development_projection_seconds": total(normal),
+        "development_stress_projection_seconds": total(development_stress),
         "holdout_projection_seconds": holdout_projection,
-        "holdout_verified": set(holdout) == set(roles)
-        and not any(b["holdout_exceeds"] for b in bounds.values()),
+        "holdout_verified": holdout_projection is not None
+        and holdout_projection <= limits["wall_seconds"],
         "peak_rss_bytes": rss,
         "rss_headroom_bytes": limits["rss_bytes"] - rss,
         "estimated_artifact_bytes": artifact,

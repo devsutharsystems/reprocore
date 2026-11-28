@@ -316,6 +316,7 @@ def test_archived_v2_is_comparison_only_and_all_scientific_fields_must_match(
     assert lineage["resource_preflight"]["estimator"] == study.ESTIMATOR
     assert lineage["resource_preflight"]["samples"] == list(study.SAMPLES)
     assert lineage["resource_preflight"]["archives_sha256"] == study.ARCHIVES
+    assert lineage["resource_preflight"]["timing_bound"] == study.TIMING_BOUND
     for field in runtime:
         with pytest.raises(ValueError, match="v6 runtime differs"):
             study._freeze_lineage(scientific, {**runtime, field: "changed"}, tmp_path)

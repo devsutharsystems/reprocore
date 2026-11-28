@@ -53,15 +53,59 @@ receipt for 36 planned runs. Confirm that `v5_comparison` identifies
 the exact predecessor and records ten matched hashes. The corpus
 adapter opens train and validation only.
 
-## Future execution gates
+## Whole-cohort preflight and approval
 
 An eventual run requires a fresh source-bound v6 preflight and fresh
-independent Stage B approval. The preflight estimator, holdout rule
-and receipt schema remain the v5 implementation. Its execution
-eligibility comes from the new freeze digest and the independent
-approval of that exact preflight. The 1,200-second, 1 GiB and 128 MiB
-ceilings, 2.5× multiplier and 60-second reserve continue to apply.
-This migration procedure authorizes neither a preflight nor scientific
+independent Stage B approval. The v6 seal records the whole-cohort
+estimator, its evaluation rule, the sampling plan, and the pinned
+historical timing inputs. The approved execution gate requires a
+`reprocore.task025.preflight.v6` receipt bound to the v6 freeze, with
+both the holdout and stress projections within the sealed limits.
+The approval must name the same freeze and hash the exact preflight
+bytes. The v5 receipt remains historical.
+
+The preflight declares two development panels and one later holdout
+panel before launching any workers. Each panel measures a complete
+representative block for each of the 19 roles. It times full validation
+passes of 233 synthetic batches. Every timing ledger must account for
+the expected updates, validation, calibration and checkpoint events.
+The audit includes replay verification. If an audit prerequisite
+fails, the preflight records the dependent audit as blocked. Missing or
+invalid evidence and resource stops independently block acceptance.
+
+For each complete panel the runtime projection is
+`60 + 2.5 × sum(role count × measured complete role wall)`.
+The independent holdout is scored against the fixed **1,200-second**
+ceiling. Its outcome is independent of the development maxima.
+The development projections and original role observations remain
+separate. Per-role and validation-pass excursions remain diagnostic.
+
+The conservative stress projection is
+`60 + 2.5 × sum(role count × sum(maximal phase seconds))`.
+Each phase maximum is taken across all observed complete panels and
+the corresponding pinned historical floor. This preserves slow
+holdout costs even when another role is faster. No failed or partial
+panel can supply a successful stress projection. The phases partition
+each measured role wall. The synthetic audit's standalone launch and
+fixture construction are excluded because the scientific audit runs
+in the continuation supervisor. The measurement counts reconcile to
+53 worker launches, two supervisor verifications, one complete audit,
+3,560 updates, 190 evaluations, 69 calibrations and 77 publications
+including four shared-basis artifacts.
+
+A preflight can pass only if the independent holdout and the
+all-observed stress projection both fit the ceiling, all required
+workers and ledgers are valid, and the projected RSS and artifact
+budgets are respected. The stress projection is at least as large as a
+complete observed panel's projection, so an under-budget holdout
+does not by itself validate the stress projection. Two development
+panels and one holdout do not establish a formal confidence level for
+future runtimes.
+
+The **1,200-second, 1 GiB and 128 MiB** ceilings, 2.5× multiplier and
+60-second reserve continue to apply. The separate [time-only amendment
+proposal](task025_runtime_amendment_proposal.md) is inactive. This
+migration procedure authorizes neither a preflight nor scientific
 execution.
 
 Historical audit remains available by passing both archived paths:

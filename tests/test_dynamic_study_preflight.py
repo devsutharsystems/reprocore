@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from hashlib import sha256
 from time import perf_counter
 from types import SimpleNamespace
 
@@ -152,22 +153,31 @@ def test_a_batch_outlier_is_charged_once_in_complete_pass(measurements):
     assert set(result["observations"][arm]) == set(SAMPLES)
 
 
-def test_holdout_is_never_used_to_fit_the_bound(measurements):
+def test_holdout_role_excursion_is_retained_without_vetoing_a_valid_cohort(
+    measurements,
+):
     _, roles, samples, _ = measurements
     original = project(measurements)
     arm = "replay-dynamic_repro"
-    # A faster launch must not conceal a sustained validation regression.
+    # The holdout has a faster launch but a slower complete validation block.
     samples[SAMPLES[-1]][arm] = receipt(roles[arm], setup=0.1, evaluation=0.45)
     result = project(measurements)
-    assert result["estimated_wall_seconds"] == original["estimated_wall_seconds"]
+    assert (
+        result["development_stress_projection_seconds"]
+        == original["development_stress_projection_seconds"]
+    )
+    assert result["estimated_wall_seconds"] == pytest.approx(
+        original["estimated_wall_seconds"] + 0.3 * 2.5
+    )
     assert result["role_bounds"][arm]["holdout_exceeds"] == ["validation"]
     assert result["observations"][arm][SAMPLES[-1]]["phases"][
         "validation"
     ] == pytest.approx(0.9)
-    assert result["status"] == "BLOCKED"
+    assert result["holdout_verified"] is True
+    assert result["status"] == "READY"
 
 
-def test_holdout_process_spike_blocks_and_audit_harness_launch_is_excluded(
+def test_holdout_process_spike_is_counted_and_audit_harness_launch_is_excluded(
     measurements,
 ):
     _, roles, samples, _ = measurements
@@ -179,9 +189,73 @@ def test_holdout_process_spike_blocks_and_audit_harness_launch_is_excluded(
     )
     samples[SAMPLES[-1]]["warm"] = receipt(roles["warm"], setup=22)
     result = project(measurements)
-    assert result["estimated_wall_seconds"] == output["estimated_wall_seconds"]
+    assert result["estimated_wall_seconds"] == pytest.approx(
+        output["estimated_wall_seconds"] + 2.5 * 4 * (22 - 0.5)
+    )
     assert result["role_bounds"]["warm"]["holdout_exceeds"] == ["complete wall"]
+    assert result["status"] == "READY"
+
+
+def test_holdout_compares_complete_count_weighted_wall_to_approved_ceiling(
+    measurements,
+):
+    bundle, roles, samples, _ = measurements
+    samples[SAMPLES[-1]]["warm"] = receipt(roles["warm"], setup=125)
+    result = project(measurements)
+    held = samples[SAMPLES[-1]]
+    expected = 60 + 2.5 * sum(
+        spec["count"]
+        * (
+            held[name]["work_seconds"]
+            if name == "audit"
+            else held[name]["elapsed_seconds"]
+        )
+        for name, spec in roles.items()
+    )
+    assert result["holdout_projection_seconds"] == pytest.approx(expected)
+    assert result["panel_projection_seconds"][SAMPLES[-1]] == pytest.approx(expected)
+    assert 1200 < expected < 1800
+    assert bundle["config"]["limits"]["wall_seconds"] == 1200
+    assert result["holdout_verified"] is False
+    assert "holdout scenario exceeds frozen runtime ceiling" in result["blockers"]
     assert result["status"] == "BLOCKED"
+
+
+def test_cross_panel_phase_maxima_can_block_even_if_every_panel_fits(measurements):
+    _, roles, samples, _ = measurements
+    samples[SAMPLES[0]]["warm"] = receipt(roles["warm"], setup=65)
+    samples[SAMPLES[-1]]["arm-fixed_repro"] = receipt(
+        roles["arm-fixed_repro"], setup=65
+    )
+    result = project(measurements)
+    assert all(value < 1200 for value in result["panel_projection_seconds"].values())
+    assert result["holdout_verified"] is True
+    assert result["estimated_wall_seconds"] > 1200
+    assert result["blockers"] == ["projected aggregate runtime exceeds frozen ceiling"]
+
+
+def test_deterministic_estimate_preserves_all_slow_observations(measurements):
+    bundle, roles, samples, history = measurements
+    samples[SAMPLES[-1]]["arm-rank4_refit"] = receipt(
+        roles["arm-rank4_refit"], evaluation=1.4
+    )
+    result = project(measurements)
+    reversed_inputs = (
+        bundle,
+        dict(reversed(roles.items())),
+        {
+            name: dict(reversed(rows.items()))
+            for name, rows in reversed(samples.items())
+        },
+        history,
+    )
+    assert project(reversed_inputs) == result
+    assert result["observations"]["arm-rank4_refit"][SAMPLES[-1]][
+        "max_validation_pass_seconds"
+    ] == pytest.approx(1.4)
+    assert result["role_bounds"]["arm-rank4_refit"]["phase_upper_seconds"][
+        "validation"
+    ] == pytest.approx(7.0)
 
 
 @pytest.mark.parametrize(
@@ -191,6 +265,9 @@ def test_holdout_process_spike_blocks_and_audit_harness_launch_is_excluded(
         ("share", {"elapsed_seconds": -1}),
         ("supervisor", {"peak_rss_bytes": None}),
         ("warm-replay", {"status": "FAILED"}),
+        ("warm-replay", {"exit_code": 2}),
+        ("audit", {"work_seconds": 0}),
+        ("audit", {"timing_rows": {}}),
         ("audit", {"status": "RESOURCE_STOPPED"}),
     ],
 )
@@ -201,6 +278,7 @@ def test_invalid_or_interrupted_measurement_blocks(measurements, role, change):
     assert output["status"] == "BLOCKED"
     assert output["estimated_wall_seconds"] is None
     assert any(f"{SAMPLES[0]}/{role}" in reason for reason in output["blockers"])
+    assert output["holdout_projection_seconds"] is not None
 
 
 def test_missing_role_and_invalid_timing_rows_fail_closed(measurements):
@@ -220,6 +298,71 @@ def test_missing_role_and_invalid_timing_rows_fail_closed(measurements):
     rows[0]["wall"] = 0.301
     with pytest.raises(ValueError, match="unordered timing operations"):
         ledger(spec, list(reversed(rows)), data["work_seconds"], 0.1, 233)
+
+
+def test_incomplete_replay_ledger_blocks_even_with_a_completed_audit(measurements):
+    _, _, samples, _ = measurements
+    replay = samples[SAMPLES[-1]]["replay-rank4_refit"]
+    del replay["timing_rows"][-1]["checkpoint"]
+    result = project(measurements)
+    assert result["status"] == "BLOCKED"
+    assert result["holdout_projection_seconds"] is None
+    assert any(
+        "holdout-1/replay-rank4_refit: missing, extra or unordered" in message
+        for message in result["blockers"]
+    )
+
+
+@pytest.mark.parametrize(
+    "failure, audit_required", [("replay-rank4_refit", False), ("supervisor", True)]
+)
+def test_failed_worker_only_prevents_dependent_benchmark_audit(
+    tmp_path, monkeypatch, measurements, failure, audit_required
+):
+    bundle, _, samples, history = measurements
+    phase = SAMPLES[1]
+    launched = []
+    out = tmp_path / "preflight"
+    monkeypatch.setattr(
+        cli, "read_freeze", lambda *_args, **_kwargs: ({"schema": cli.V4_SCHEMA}, "v4")
+    )
+    monkeypatch.setattr(cli, "historical_measurements", lambda *_args: history)
+
+    def measure(_args, _root, sample, role, _deadline, _diagnostic):
+        launched.append((sample, role))
+        return (
+            {"status": "FAILED"}
+            if (sample, role) == (phase, failure)
+            else samples[sample][role]
+        )
+
+    monkeypatch.setattr(cli, "_measure_role", measure)
+    assert (
+        cli._preflight(
+            SimpleNamespace(output=out),
+            {**bundle, "source": {}},
+            "fixture",
+            diagnostic_only=False,
+        )
+        == 3
+    )
+    assert ((phase, "audit") in launched) is audit_required
+    assert (SAMPLES[0], "audit") in launched and (SAMPLES[-1], "audit") in launched
+    report = json.loads((out / "preflight.json").read_bytes())
+    assert report["estimated_wall_seconds"] is None
+    assert report["holdout_projection_seconds"] is not None
+    if not audit_required:
+        audit = json.loads(
+            (out / "receipts" / f"{phase}-audit.process.json").read_bytes()
+        )
+        assert audit["failed_dependencies"] == [failure] and audit["exit_code"] is None
+        assert (
+            f"{phase}/audit: incomplete audit dependencies: {failure}"
+            in report["blockers"]
+        )
+    assert (
+        json.loads((out / "plan.json").read_bytes())["limits"]["wall_seconds"] == 1200
+    )
 
 
 def test_sustained_slow_roles_rss_and_artifact_limits(measurements):
@@ -244,6 +387,55 @@ def test_sustained_slow_roles_rss_and_artifact_limits(measurements):
 def test_diagnostic_or_disk_shortage_never_authorizes(measurements):
     assert project(measurements, diagnostic_only=True)["status"] == "BLOCKED"
     assert project(measurements, disk_free=100)["status"] == "BLOCKED"
+
+
+@pytest.mark.parametrize(
+    "alteration",
+    [
+        {"schema": "reprocore.task025.preflight.v5"},
+        {"freeze_sha256": "different-freeze"},
+        {"holdout_projection_seconds": 1201},
+        {"estimated_wall_seconds": 1201},
+        {"limits": {"wall_seconds": 1800, "rss_bytes": 2**30, "artifact_bytes": 2**27}},
+    ],
+)
+def test_stage_b_requires_fresh_bound_preflight_and_approved_ceiling(
+    tmp_path, measurements, alteration
+):
+    limits = measurements[0]["config"]["limits"]
+    assert limits == {"wall_seconds": 1200, "rss_bytes": 2**30, "artifact_bytes": 2**27}
+    digest = "fixture-v6"
+    args = SimpleNamespace(
+        preflight_record=tmp_path / "preflight.json",
+        approval=tmp_path / "approval.json",
+    )
+    original = {**project(measurements), "freeze_sha256": digest}
+
+    def write_fixture(preflight):
+        raw = json.dumps(preflight).encode()
+        args.preflight_record.write_bytes(raw)
+        args.approval.write_text(
+            json.dumps(
+                {
+                    "schema": cli.APPROVAL_SCHEMA,
+                    "freeze_sha256": digest,
+                    "preflight_sha256": sha256(raw).hexdigest(),
+                    "stage_b_authorized": True,
+                    "independent_reviewer": "unit-test fixture",
+                }
+            )
+        )
+
+    write_fixture(original)
+    assert (
+        cli.gate(args, digest, limits) == sha256(args.approval.read_bytes()).hexdigest()
+    )
+    args.preflight_record.write_bytes(args.preflight_record.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="recorded independent review"):
+        cli.gate(args, digest, limits)
+    write_fixture({**original, **alteration})
+    with pytest.raises(ValueError, match="successful preflight"):
+        cli.gate(args, digest, limits)
 
 
 @pytest.mark.parametrize("already_verified", [False, True])
