@@ -4,6 +4,8 @@ import json
 import math
 from hashlib import sha256
 
+from .dynamic_study_policy import execution_binding
+
 PREFLIGHT_SCHEMA = "reprocore.task025.preflight.v6"
 ESTIMATOR = "reprocore.task025.whole_cohort_blocks.v1"
 TIMING_BOUND = (
@@ -233,7 +235,8 @@ def estimate_cohort(
     bundle, roles, samples, history, *, disk_free, diagnostic_only, supervisor_rss=0
 ):
     config = bundle["config"]
-    settings, limits = config["preflight"], config["limits"]
+    binding = execution_binding(bundle)
+    settings, limits = config["preflight"], binding["limits"]
     multiplier, reserve = (
         settings["safety_multiplier"],
         settings["fixed_overhead_seconds"],
@@ -435,7 +438,7 @@ def estimate_cohort(
         if artifact is not None
         else None,
         "available_disk_bytes": disk_free,
-        "limits": limits,
+        **binding,
         "safety_multiplier": multiplier,
         "fixed_overhead_seconds": reserve,
     }

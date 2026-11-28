@@ -41,6 +41,12 @@ from .dynamic_checkpoint import (
     runtime_identity,
 )
 from .dynamic_runner import FrozenBatches, _batch_hashes
+from .dynamic_study_policy import (
+    POLICY_RATIONALE,
+    POLICY_SOURCE,
+    execution_binding,
+    load_execution_fields,
+)
 from .dynamic_study_preflight import ARCHIVES, ESTIMATOR, SAMPLES, TIMING_BOUND
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -242,6 +248,8 @@ def source_identity():
         ROOT / name
         for name in (
             CONFIG,
+            POLICY_SOURCE,
+            POLICY_RATIONALE,
             SCRIPT,
             PROTOCOL,
             DESIGN,
@@ -705,6 +713,7 @@ def _freeze_bundle(scientific, source, runtime, reference_v2):
         "source": source,
         "runtime": runtime,
         **scientific,
+        **load_execution_fields(ROOT, scientific["config"]),
     }
 
 
@@ -727,6 +736,7 @@ def seal_freeze(directory, bundle, reference_v2=REFERENCE_V2):
         raise ValueError(
             "scientific freeze is missing verified v6 lineage or estimator provenance"
         )
+    execution_binding(bundle)
     directory.mkdir()
     digest = _publish_manifest(directory / "freeze.json", bundle)
     _publish_manifest(
@@ -749,6 +759,8 @@ def read_freeze(directory, *, historical=False):
     bundle = _verified_json(directory / "freeze.json", seal["freeze_sha256"])
     if bundle.get("schema") != schema or record_sha256(bundle) != seal["freeze_sha256"]:
         raise ValueError("invalid input freeze format or noncanonical bytes")
+    if schema == FREEZE_SCHEMA:
+        execution_binding(bundle)
     return bundle, seal["freeze_sha256"]
 
 

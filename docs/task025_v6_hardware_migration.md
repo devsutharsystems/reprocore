@@ -1,4 +1,4 @@
-# Task 025 v6 hardware verification migration
+# Task 025 v6 hardware verification and execution policy migration
 
 The v5 preflight failed before its rank-4 replay worker entered the
 synthetic workload. Each of its three hardware subprocesses timed out.
@@ -50,8 +50,20 @@ source file matches its committed Git blob.
 The expected output is a new write-once `reprocore.task025.freeze.v6`
 seal under `results/task025_dynamic_study/v6/inputs` and a validation
 receipt for 36 planned runs. Confirm that `v5_comparison` identifies
-the exact predecessor and records ten matched hashes. The corpus
-adapter opens train and validation only.
+the exact predecessor and records ten matched hashes. Check the
+`v2_comparison` and `v4_comparison` hashes for those same fields.
+The corpus adapter opens train and validation only.
+
+The original frozen `config` retains its 1,200-second value and
+`config_sha256`. The separate `execution_policy` is the owner's November
+28, 2026 time-only amendment. The seal also records
+`execution_policy_sha256` and `effective_limits`. Check that the
+amendment SHA-256 is
+`e15dc6b02cc157c704a819e2e39fda71a6427cd09ec66e308962addcc4105a50`
+and that the effective limits are 1,800 seconds, 1,073,741,824 RSS
+bytes per process and 134,217,728 artifact bytes. The amendment
+and its decision record are both in the committed-source fingerprint.
+[Approved amendment decision](task025_runtime_amendment_decision.md)
 
 ## Whole-cohort preflight and approval
 
@@ -60,9 +72,16 @@ independent Stage B approval. The v6 seal records the whole-cohort
 estimator, its evaluation rule, the sampling plan, and the pinned
 historical timing inputs. The approved execution gate requires a
 `reprocore.task025.preflight.v6` receipt bound to the v6 freeze, with
-both the holdout and stress projections within the sealed limits.
-The approval must name the same freeze and hash the exact preflight
-bytes. The v5 receipt remains historical.
+both the holdout and stress projections within the effective limits.
+After a fresh passing preflight, record a separate independent review
+and execution decision in a write-once
+`reprocore.task025.stage_b_approval.v1` JSON record. It requires the
+actual `freeze_sha256`, the `preflight_sha256` of the exact receipt
+bytes, the sealed `execution_policy_sha256`, the matching effective
+`limits`, `stage_b_authorized` set to `true`, and a non-empty
+`independent_reviewer`. Keep the v3 approval and the v5 preflight in
+their historical locations. A preflight at 1,200 seconds does not
+meet the new approval requirements.
 
 The preflight declares two development panels and one later holdout
 panel before launching any workers. Each panel measures a complete
@@ -75,7 +94,7 @@ invalid evidence and resource stops independently block acceptance.
 
 For each complete panel the runtime projection is
 `60 + 2.5 × sum(role count × measured complete role wall)`.
-The independent holdout is scored against the fixed **1,200-second**
+The independent holdout is scored against the approved **1,800-second**
 ceiling. Its outcome is independent of the development maxima.
 The development projections and original role observations remain
 separate. Per-role and validation-pass excursions remain diagnostic.
@@ -102,11 +121,21 @@ does not by itself validate the stress projection. Two development
 panels and one holdout do not establish a formal confidence level for
 future runtimes.
 
-The **1,200-second, 1 GiB and 128 MiB** ceilings, 2.5× multiplier and
-60-second reserve continue to apply. The separate [time-only amendment
-proposal](task025_runtime_amendment_proposal.md) is inactive. This
-migration procedure authorizes neither a preflight nor scientific
-execution.
+The supervisors and workers verify the same policy and deadlines. The
+warm phase charges measured elapsed time through publication of the
+warm lock. Continuation subtracts that charge from the aggregate
+ceiling and includes the scheduled audit and report. The supervisors
+check terminal publications against the same deadline and keep space
+for a compact stop receipt. A resource stop ends scheduled execution.
+A later read-only audit can inspect partial records and check the
+terminal resource evidence. Run v6 only with fresh writes under a
+new output root and fresh warm starts.
+
+Owner approval covers the 1,800-second engineering limit. Independent
+source review and commitment are still required before sealing. A
+fresh passing preflight and separate Stage B approval are required
+before scientific execution. The 1 GiB and 128 MiB ceilings, 2.5×
+multiplier and 60-second reserve continue to apply.
 
 Historical audit remains available by passing both archived paths:
 

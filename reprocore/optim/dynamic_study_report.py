@@ -6,8 +6,9 @@ from statistics import mean, stdev
 
 from reprocore.data.wikitext import sha256_file
 
-from .dynamic_study import RUN_SCHEMA, reconcile_timing
+from .dynamic_study import RUN_SCHEMA, reconcile_timing, tree_bytes
 from .dynamic_study_inputs import REFRESH_MODES
+from .dynamic_study_policy import execution_binding, execution_deadline
 
 RANDOM_ARMS = ("dynamic_random_r1", "dynamic_random_r2")
 STATUSES = {
@@ -119,13 +120,68 @@ def _complete_row(plan, result, bundle, digest, directory, warm_lock):
             raise ValueError("designated independent replay missing or unequal")
 
 
-def audit_results(bundle, digest, root):
+def audit_execution_resources(bundle, digest, root):
+    """Verify terminal v6 resource evidence without resuming any work."""
+    binding = execution_binding(bundle)
+    limits = binding["limits"]
+    artifacts = tree_bytes(root)
+    evidence = {**binding, "artifact_bytes": artifacts, "compliant": False}
+    try:
+        stop = root / "resource-stop.json"
+        if stop.exists():
+            raise ValueError(f"recorded resource stop: {read_json(stop)['reason']}")
+        warm = read_json(root / "warm/completion.json")
+        session = read_json(root / "session.json")
+        for record in (warm, session):
+            if any(
+                record.get(key) != value
+                for key, value in {**binding, "freeze_sha256": digest}.items()
+            ):
+                raise ValueError("terminal receipts differ from the execution policy")
+        if (
+            warm["warm_lock_sha256"] != sha256_file(root / "warm/lock.json")
+            or warm["approval_sha256"] != session["approval_sha256"]
+            or warm["elapsed_seconds"] != session["warm_elapsed_seconds"]
+        ):
+            raise ValueError("terminal receipts disagree on the warm-start charge")
+        elapsed = warm["elapsed_seconds"]
+        execution_deadline(0, limits, elapsed)
+        continuation = session["continuation_session_seconds"]
+        if type(continuation) not in {int, float} or not 0 <= continuation:
+            raise ValueError("invalid continuation runtime")
+        # Validate the observed total against the same strict supervisor deadline.
+        execution_deadline(0, limits, elapsed + continuation)
+        peaks = [record["peak_supervisor_rss_bytes"] for record in (warm, session)]
+        if any(
+            type(peak) is not int or not 0 < peak < limits["rss_bytes"]
+            for peak in peaks
+        ):
+            raise ValueError("missing or exceeded supervisor RSS measurement")
+        if artifacts > limits["artifact_bytes"]:
+            raise ValueError("artifact ceiling exceeded")
+        if any(job["exit_code"] == 3 for job in session["workers"]):
+            raise ValueError("worker reported a resource stop")
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        return {**evidence, "reason": str(exc)}
+    return {
+        **evidence,
+        "compliant": True,
+        "aggregate_seconds": elapsed + continuation,
+        "warm_elapsed_seconds": elapsed,
+        "continuation_session_seconds": continuation,
+        "peak_supervisor_rss_bytes": max(peaks),
+    }
+
+
+def audit_results(bundle, digest, root, *, check=None):
     """Preserve all planned rows and mark fairness or replay failures explicitly."""
     lock_path = root / "warm" / "lock.json"
     lock = read_json(lock_path) if lock_path.is_file() else {}
     warm = lock.get("seeds", {}) if lock.get("freeze_sha256") == digest else {}
     rows = []
     for plan in bundle["run_matrix"]:
+        if check is not None:
+            check()
         folder = root / "runs" / plan["id"]
         row = {**plan}
         result_path, failure_path, running_path = (
@@ -153,6 +209,8 @@ def audit_results(bundle, digest, root):
         rows.append(row)
 
     for seed in bundle["config"]["initialization_seeds"]:
+        if check is not None:
+            check()
         same_seed = [
             row for row in rows if row["seed"] == seed and row["status"] == "COMPLETE"
         ]
@@ -307,6 +365,9 @@ def report_results(bundle, audit):
     primary = endpoints[str(config["endpoints"]["primary"])]
     evidence = [primary[name] for name in config["advancement"]["comparators"]]
     passed_engineering = audit["status_counts"]["COMPLETE"] == config["expected_runs"]
+    resources = audit.get("resource_compliance")
+    if resources is not None:
+        passed_engineering = passed_engineering and resources["compliant"]
     has_movement = any(
         any(r["rank_changes"]) for r in summaries if r["arm"] == "dynamic_repro"
     )
@@ -314,6 +375,7 @@ def report_results(bundle, audit):
         "schema": "reprocore.task025.report.v1",
         "freeze_sha256": audit["freeze_sha256"],
         "status_counts": audit["status_counts"],
+        **({"resource_compliance": resources} if resources is not None else {}),
         "endpoints": endpoints,
         "runs": summaries,
         "engineering_complete": passed_engineering,

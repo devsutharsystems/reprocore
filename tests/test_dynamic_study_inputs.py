@@ -17,6 +17,14 @@ from reprocore.optim import _macos_hardware as macos
 from reprocore.optim import dynamic_study_inputs as study
 from reprocore.optim.dynamic_candidates import _seed
 from reprocore.optim.dynamic_checkpoint import _json_bytes, record_sha256
+from reprocore.optim.dynamic_study_policy import (
+    POLICY_RATIONALE,
+    POLICY_SHA256,
+    POLICY_SOURCE,
+    load_execution_fields,
+)
+
+ROOT = study.ROOT
 
 
 def document(i, prefix="train", *, same=False):
@@ -212,6 +220,7 @@ def test_dataset_adapter_opens_only_expected_split_paths(tmp_path, monkeypatch):
 def test_freeze_rejects_overwrite_tampering_protocol_and_source(tmp_path, monkeypatch):
     source = {"sha256": "b"}
     comparison = {"reference_freeze_sha256": "d"}
+    config = study.load_config()
     bundle = {
         "schema": study.FREEZE_SCHEMA,
         "protocol_sha256": "a",
@@ -219,6 +228,8 @@ def test_freeze_rejects_overwrite_tampering_protocol_and_source(tmp_path, monkey
         "runtime": {},
         "v2_comparison": comparison,
         "supersedes_freeze_sha256": "d",
+        "config": config,
+        **load_execution_fields(ROOT, config),
     }
     monkeypatch.setattr(study, "source_identity", lambda: source)
     monkeypatch.setattr(
@@ -349,6 +360,8 @@ def git_source(tmp_path, monkeypatch):
     git("config", "user.email", "fixture@example.invalid")
     for name in (
         study.CONFIG,
+        POLICY_SOURCE,
+        POLICY_RATIONALE,
         study.SCRIPT,
         study.PROTOCOL,
         study.DESIGN,
@@ -359,7 +372,10 @@ def git_source(tmp_path, monkeypatch):
     ):
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("results/\n" if name == ".gitignore" else f"{name}\n")
+        if name == POLICY_SOURCE:
+            path.write_bytes((ROOT / name).read_bytes())
+        else:
+            path.write_text("results/\n" if name == ".gitignore" else f"{name}\n")
     git("add", ".")
     tree = git("write-tree")
     commit = git("commit-tree", tree, "-m", "fixture", stderr=subprocess.PIPE)
@@ -376,6 +392,7 @@ def test_commit_source_identity_checks_bytes_and_ignores_generated_results(git_s
     identity = study.source_identity()
     assert identity["git_head"] == commit
     assert identity["kind"] == "clean_committed_git_tree"
+    assert identity["files"][POLICY_SOURCE] == POLICY_SHA256
     assert (
         identity["files"][study.SCRIPT]
         == sha256((repo / study.SCRIPT).read_bytes()).hexdigest()
@@ -406,8 +423,8 @@ def test_clean_commit_seal_and_validation_recheck_source_and_runtime(
 ):
     _, _, commit = git_source
     runtime_checks = []
-    config = {"protocol_sha256": "protocol"}
-    scientific = {"config": config, **config}
+    config = json.loads((ROOT / study.CONFIG).read_bytes())
+    scientific = {"config": config, "protocol_sha256": config["protocol_sha256"]}
     monkeypatch.setattr(study, "build_scientific_inputs", lambda *_: (scientific, None))
     monkeypatch.setattr(
         study, "_freeze_lineage", lambda *_: {"supersedes_freeze_sha256": "archive"}
@@ -570,13 +587,20 @@ def test_freeze_validation_rejects_contradictory_runtime(
     tmp_path, native_probe, monkeypatch, field, key, raw
 ):
     source = {"sha256": "fixture"}
-    config = {"protocol_sha256": "fixture"}
+    config = study.load_config()
     runtime = {**MAC_HARDWARE, "threads": 2 if key else 1}
     monkeypatch.setattr(study, "source_identity", lambda: source)
     monkeypatch.setattr(study, "_freeze_lineage", lambda *_: {})
     study.seal_freeze(
         tmp_path / "freeze",
-        {"schema": study.FREEZE_SCHEMA, "source": source, "runtime": runtime, **config},
+        {
+            "schema": study.FREEZE_SCHEMA,
+            "source": source,
+            "runtime": runtime,
+            "protocol_sha256": config["protocol_sha256"],
+            "config": config,
+            **load_execution_fields(ROOT, config),
+        },
     )
     native_probe(**({key: (0, 0, raw, None)} if key else {}))
     receipt = {}

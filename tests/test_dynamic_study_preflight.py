@@ -3,13 +3,21 @@
 import json
 import subprocess
 import sys
+from copy import deepcopy
 from hashlib import sha256
 from time import perf_counter
 from types import SimpleNamespace
 
 import pytest
 
+from reprocore.optim import dynamic_study
+from reprocore.optim.dynamic_checkpoint import record_sha256
 from reprocore.optim.dynamic_study_inputs import REFRESH_MODES, load_config
+from reprocore.optim.dynamic_study_policy import (
+    POLICY_SHA256,
+    execution_binding,
+    load_execution_fields,
+)
 from reprocore.optim.dynamic_study_preflight import (
     SAMPLES,
     estimate_cohort,
@@ -22,7 +30,13 @@ from scripts import run_dynamic_allocation_study as cli
 
 @pytest.fixture
 def measurements():
-    bundle = {"config": load_config(), "validation_batches": 233}
+    config = load_config()
+    bundle = {
+        "config": config,
+        "validation_batches": 233,
+        "source": {"git_head": "v6-source-fixture"},
+        **load_execution_fields(cli.ROOT, config),
+    }
     roles = workload(bundle, REFRESH_MODES)
     history = {"floors": {name: {} for name in roles}, "artifacts": 100, "rss": 100}
     samples = {
@@ -196,11 +210,14 @@ def test_holdout_process_spike_is_counted_and_audit_harness_launch_is_excluded(
     assert result["status"] == "READY"
 
 
+@pytest.mark.parametrize("target, accepted", [(1500, True), (1801, False)])
 def test_holdout_compares_complete_count_weighted_wall_to_approved_ceiling(
-    measurements,
+    measurements, target, accepted
 ):
     bundle, roles, samples, _ = measurements
-    samples[SAMPLES[-1]]["warm"] = receipt(roles["warm"], setup=125)
+    baseline = project(measurements)["holdout_projection_seconds"]
+    setup = 0.5 + (target - baseline) / (2.5 * roles["warm"]["count"])
+    samples[SAMPLES[-1]]["warm"] = receipt(roles["warm"], setup=setup)
     result = project(measurements)
     held = samples[SAMPLES[-1]]
     expected = 60 + 2.5 * sum(
@@ -214,23 +231,26 @@ def test_holdout_compares_complete_count_weighted_wall_to_approved_ceiling(
     )
     assert result["holdout_projection_seconds"] == pytest.approx(expected)
     assert result["panel_projection_seconds"][SAMPLES[-1]] == pytest.approx(expected)
-    assert 1200 < expected < 1800
+    assert expected == pytest.approx(target)
     assert bundle["config"]["limits"]["wall_seconds"] == 1200
-    assert result["holdout_verified"] is False
-    assert "holdout scenario exceeds frozen runtime ceiling" in result["blockers"]
-    assert result["status"] == "BLOCKED"
+    assert result["limits"]["wall_seconds"] == 1800
+    assert result["holdout_verified"] is accepted
+    assert (
+        "holdout scenario exceeds frozen runtime ceiling" in result["blockers"]
+    ) is not accepted
+    assert result["status"] == ("READY" if accepted else "BLOCKED")
 
 
 def test_cross_panel_phase_maxima_can_block_even_if_every_panel_fits(measurements):
     _, roles, samples, _ = measurements
-    samples[SAMPLES[0]]["warm"] = receipt(roles["warm"], setup=65)
+    samples[SAMPLES[0]]["warm"] = receipt(roles["warm"], setup=100)
     samples[SAMPLES[-1]]["arm-fixed_repro"] = receipt(
-        roles["arm-fixed_repro"], setup=65
+        roles["arm-fixed_repro"], setup=100
     )
     result = project(measurements)
-    assert all(value < 1200 for value in result["panel_projection_seconds"].values())
+    assert all(value < 1800 for value in result["panel_projection_seconds"].values())
     assert result["holdout_verified"] is True
-    assert result["estimated_wall_seconds"] > 1200
+    assert result["estimated_wall_seconds"] > 1800
     assert result["blockers"] == ["projected aggregate runtime exceeds frozen ceiling"]
 
 
@@ -360,19 +380,20 @@ def test_failed_worker_only_prevents_dependent_benchmark_audit(
             f"{phase}/audit: incomplete audit dependencies: {failure}"
             in report["blockers"]
         )
-    assert (
-        json.loads((out / "plan.json").read_bytes())["limits"]["wall_seconds"] == 1200
-    )
+    plan = json.loads((out / "plan.json").read_bytes())
+    assert plan["limits"]["wall_seconds"] == 1800
+    assert plan["deadline"] - plan["started"] == 1800
+    assert plan["execution_policy_sha256"] == POLICY_SHA256
 
 
 def test_sustained_slow_roles_rss_and_artifact_limits(measurements):
     _, roles, samples, history = measurements
     for sample in SAMPLES:
-        samples[sample]["warm"] = receipt(roles["warm"], update=2)
+        samples[sample]["warm"] = receipt(roles["warm"], update=3)
     samples[SAMPLES[-1]]["share"]["peak_rss_bytes"] = 2**30
     history["artifacts"] = 128 * 2**20 + 1
     output = project(measurements)
-    assert output["estimated_wall_seconds"] > 1200
+    assert output["estimated_wall_seconds"] > 1800
     assert output["status"] == "BLOCKED"
     assert "projected aggregate runtime exceeds frozen ceiling" in output["blockers"]
     assert "per-process RSS reached frozen ceiling" in output["blockers"]
@@ -389,27 +410,209 @@ def test_diagnostic_or_disk_shortage_never_authorizes(measurements):
     assert project(measurements, disk_free=100)["status"] == "BLOCKED"
 
 
+def test_approved_amendment_is_separate_from_original_configuration(measurements):
+    bundle, _, _, _ = measurements
+    policy = bundle["execution_policy"]
+    assert policy["approval"]["date"] == "2026-11-28"
+    assert (
+        policy["previous_wall_seconds"]
+        == bundle["config"]["limits"]["wall_seconds"]
+        == 1200
+    )
+    assert policy["approved_wall_seconds"] == 1800
+    assert policy["separate_stage_b_authorization_required"] is True
+    assert policy["scientific_settings_unchanged"] is True
+    assert record_sha256(policy) == POLICY_SHA256
+    projection = project(measurements)
+    assert projection["limits"] == {
+        "wall_seconds": 1800,
+        "rss_bytes": 1073741824,
+        "artifact_bytes": 134217728,
+    }
+    assert projection["execution_policy_sha256"] == POLICY_SHA256
+    assert (
+        policy["safety_multiplier"]
+        == bundle["config"]["preflight"]["safety_multiplier"]
+        == 2.5
+    )
+    assert (
+        policy["fixed_overhead_seconds"]
+        == bundle["config"]["preflight"]["fixed_overhead_seconds"]
+        == 60
+    )
+
+
+@pytest.mark.parametrize(
+    "field, expected",
+    [
+        ("effective_limits", "effective execution limits disagree"),
+        ("execution_policy", "approved amendment"),
+        ("execution_policy_sha256", "incorrect execution policy SHA-256"),
+        ("config", "original frozen protocol"),
+    ],
+)
+def test_tampering_with_policy_or_original_limits_blocks(measurements, field, expected):
+    bundle = deepcopy(measurements[0])
+    if field == "effective_limits":
+        bundle[field]["wall_seconds"] = 2400
+    elif field == "execution_policy":
+        bundle[field]["approved_wall_seconds"] = 2400
+    elif field == "execution_policy_sha256":
+        bundle["execution_policy"]["approved_wall_seconds"] = 2400
+        bundle[field] = record_sha256(bundle["execution_policy"])
+    else:
+        bundle[field]["limits"]["wall_seconds"] = 1800
+    with pytest.raises(ValueError, match=expected):
+        execution_binding(bundle)
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_execution_supervisors_share_aggregate_deadline(
+    tmp_path, monkeypatch, measurements, stop
+):
+    bundle = {**measurements[0], "run_matrix": []}
+    bundle["config"] = {**bundle["config"], "arms": []}
+    root = tmp_path / "execution"
+    args = SimpleNamespace(output=root)
+    deadlines = []
+    now = perf_counter()
+    monkeypatch.setattr(cli, "perf_counter", lambda: now)
+    monkeypatch.setattr(cli, "gate", lambda *_: "approval")
+    monkeypatch.setattr(cli, "emit", lambda _: None)
+
+    def invoke(_args, operation, out, deadline, seed, *, budget):
+        assert deadline == budget.deadline
+        assert budget.limits == bundle["effective_limits"]
+        deadlines.append((operation, deadline))
+        if operation in {"warm", "warm-replay"}:
+            folder = cli._seed_dir(out, operation, seed)
+            folder.mkdir()
+            cli._publish_manifest(
+                folder / "warm.json",
+                {
+                    "endpoint": {"model_sha256": f"model-{seed}"},
+                    "initial_model_sha256": f"initial-{seed}",
+                    "exact_replay": True,
+                },
+            )
+        code = 3 if stop and operation == "share" else 0
+        return {"exit_code": code, "reason": "simulated wall stop" if code else None}
+
+    monkeypatch.setattr(cli, "_invoke", invoke)
+    monkeypatch.setattr(
+        cli,
+        "audit_results",
+        lambda *_a, **_kw: (
+            pytest.fail("audit launched after resource stop")
+            if stop
+            else {"status_counts": {"COMPLETE": 36}}
+        ),
+    )
+    monkeypatch.setattr(cli, "report_results", lambda *_: {})
+    warm_started = now - 250
+    assert cli._prepare_warm(args, bundle, "fixture", warm_started) == 0
+    assert {deadline for _, deadline in deadlines} == {warm_started + 1800}
+
+    continuation_started = now - 900
+    assert cli._cohort(args, bundle, "fixture", continuation_started) == (
+        3 if stop else 0
+    )
+    assert {deadline for role, deadline in deadlines if role == "share"} == {
+        continuation_started + 1550
+    }
+    resources = cli.audit_execution_resources(bundle, "fixture", root)
+    assert resources["compliant"] is not stop
+    if stop:
+        assert "simulated wall stop" in resources["reason"]
+        assert not (root / "session.json").exists()
+    else:
+        assert resources["aggregate_seconds"] == 1150
+        assert resources["limits"] == bundle["effective_limits"]
+
+
+def test_worker_rejects_deadline_override_before_workload(
+    tmp_path, monkeypatch, measurements
+):
+    bundle = measurements[0]
+    monkeypatch.setattr(cli, "verified", lambda *_a, **_kw: (bundle, "digest", None))
+    monkeypatch.setattr(cli, "gate", lambda *_: "approval")
+    monkeypatch.setattr(
+        cli, "_execute_role", lambda *_: pytest.fail("workload launched")
+    )
+    (tmp_path / "warm").mkdir()
+    started = perf_counter()
+    deadline = started + 1800
+    cli._publish_manifest(
+        tmp_path / "warm/started.json",
+        {
+            **cli._execution_identity(bundle, "digest", "approval"),
+            "started": started,
+            "deadline": deadline,
+        },
+    )
+    args = SimpleNamespace(
+        operation="warm", root=tmp_path, seed=260, arm=None, deadline=deadline + 1
+    )
+    with pytest.raises(ValueError, match="authorized supervisor deadline"):
+        cli._worker(args, bundle["config"])
+
+
+def test_actual_supervisor_budget_uses_sealed_resource_limits(
+    tmp_path, monkeypatch, measurements
+):
+    limits = execution_binding(measurements[0])["limits"]
+    clock, rss, artifacts = 1500, 200, 2**27
+    monkeypatch.setattr(dynamic_study, "perf_counter", lambda: clock)
+    monkeypatch.setattr(dynamic_study, "peak_rss_bytes", lambda: rss)
+    monkeypatch.setattr(dynamic_study, "tree_bytes", lambda _: artifacts)
+    budget = cli.ResourceBudget(tmp_path, limits, 1800)
+    budget.check()
+    budget.check_artifacts()
+    with pytest.raises(cli.ResourceStop, match="artifact"):
+        budget.check(publication_bytes=1)
+    clock = 1800
+    with pytest.raises(cli.ResourceStop, match="wall clock"):
+        budget.check()
+    clock = 1500
+    rss = 2**30
+    with pytest.raises(cli.ResourceStop, match="peak RSS"):
+        budget.check()
+
+
 @pytest.mark.parametrize(
     "alteration",
     [
         {"schema": "reprocore.task025.preflight.v5"},
         {"freeze_sha256": "different-freeze"},
-        {"holdout_projection_seconds": 1201},
-        {"estimated_wall_seconds": 1201},
-        {"limits": {"wall_seconds": 1800, "rss_bytes": 2**30, "artifact_bytes": 2**27}},
+        {"holdout_projection_seconds": 1801},
+        {"estimated_wall_seconds": 1801},
+        {"limits": {"wall_seconds": 1200, "rss_bytes": 2**30, "artifact_bytes": 2**27}},
+        {"execution_policy_sha256": "other-policy"},
+        {"source": {"git_head": "other-commit"}},
+        {"safety_multiplier": 1.5},
+        {"fixed_overhead_seconds": 0},
+        {"observations": {}},
+        {"peak_rss_bytes": 2**30},
+        {"estimated_artifact_bytes": 2**27 + 1},
     ],
 )
 def test_stage_b_requires_fresh_bound_preflight_and_approved_ceiling(
     tmp_path, measurements, alteration
 ):
-    limits = measurements[0]["config"]["limits"]
+    bundle = measurements[0]
+    limits = bundle["config"]["limits"]
     assert limits == {"wall_seconds": 1200, "rss_bytes": 2**30, "artifact_bytes": 2**27}
     digest = "fixture-v6"
     args = SimpleNamespace(
         preflight_record=tmp_path / "preflight.json",
         approval=tmp_path / "approval.json",
     )
-    original = {**project(measurements), "freeze_sha256": digest}
+    original = {
+        **project(measurements),
+        "freeze_sha256": digest,
+        "source": bundle["source"],
+        "synthetic_only": True,
+    }
 
     def write_fixture(preflight):
         raw = json.dumps(preflight).encode()
@@ -420,6 +623,8 @@ def test_stage_b_requires_fresh_bound_preflight_and_approved_ceiling(
                     "schema": cli.APPROVAL_SCHEMA,
                     "freeze_sha256": digest,
                     "preflight_sha256": sha256(raw).hexdigest(),
+                    "execution_policy_sha256": POLICY_SHA256,
+                    "limits": bundle["effective_limits"],
                     "stage_b_authorized": True,
                     "independent_reviewer": "unit-test fixture",
                 }
@@ -428,14 +633,20 @@ def test_stage_b_requires_fresh_bound_preflight_and_approved_ceiling(
 
     write_fixture(original)
     assert (
-        cli.gate(args, digest, limits) == sha256(args.approval.read_bytes()).hexdigest()
+        cli.gate(args, digest, bundle) == sha256(args.approval.read_bytes()).hexdigest()
     )
     args.preflight_record.write_bytes(args.preflight_record.read_bytes() + b"\n")
     with pytest.raises(ValueError, match="recorded independent review"):
-        cli.gate(args, digest, limits)
+        cli.gate(args, digest, bundle)
     write_fixture({**original, **alteration})
     with pytest.raises(ValueError, match="successful preflight"):
-        cli.gate(args, digest, limits)
+        cli.gate(args, digest, bundle)
+    write_fixture(original)
+    approval = json.loads(args.approval.read_bytes())
+    approval.pop("execution_policy_sha256")
+    args.approval.write_text(json.dumps(approval))
+    with pytest.raises(ValueError, match="recorded independent review"):
+        cli.gate(args, digest, bundle)
 
 
 @pytest.mark.parametrize("already_verified", [False, True])

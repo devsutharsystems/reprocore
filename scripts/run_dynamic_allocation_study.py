@@ -1,15 +1,21 @@
 """Inspect, freeze, preflight, execute and audit the Task 025 evaluation."""
 
+from time import perf_counter
+
+# Charge scientific supervisor imports to its own phase.
+PROCESS_STARTED = perf_counter()
+
 import argparse
 import json
+import math
 import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import perf_counter
 
 import torch
 
@@ -43,6 +49,7 @@ from reprocore.optim.dynamic_study import (
     worker_failure,
 )
 from reprocore.optim.dynamic_study_inputs import (
+    FREEZE_SCHEMA,
     REFERENCE_V2,
     REFERENCE_V4,
     REFRESH_MODES,
@@ -65,6 +72,11 @@ from reprocore.optim.dynamic_study_inputs import (
     validate_freeze,
     verify_frozen_runtime,
 )
+from reprocore.optim.dynamic_study_policy import (
+    execution_binding,
+    execution_deadline,
+    load_execution_fields,
+)
 from reprocore.optim.dynamic_study_preflight import (
     DIAGNOSTIC_SECONDS,
     DIAGNOSTIC_WORKER_SECONDS,
@@ -74,9 +86,11 @@ from reprocore.optim.dynamic_study_preflight import (
     TIMING_BOUND,
     estimate_cohort,
     historical_measurements,
+    operation_counts,
     workload,
 )
 from reprocore.optim.dynamic_study_report import (
+    audit_execution_resources,
     audit_results,
     read_json,
     report_results,
@@ -86,6 +100,7 @@ DEFAULT = ROOT / "results/task025_dynamic_study/v6"
 DIAGNOSTICS = DEFAULT.with_name("v6-diagnostics")
 BENCHMARK_RECEIPT = "reprocore.task025.complete_role_measurement.v1"
 APPROVAL_SCHEMA = "reprocore.task025.stage_b_approval.v1"
+STOP_RECEIPT_BYTES = 1024
 
 
 def emit(record):
@@ -120,7 +135,7 @@ def arguments():
     )
     preflight = sub.add_parser(
         "preflight",
-        help="measure complete synthetic workload blocks against the v5 seal",
+        help="measure complete synthetic workload blocks against the v6 seal",
     )
     preflight.add_argument("--output", type=Path, default=DEFAULT / "preflight")
     diagnostic = sub.add_parser(
@@ -204,20 +219,56 @@ def _read_worker_hardware(path, timed_out):
     return receipt
 
 
-def gate(args, digest, limits):
-    preflight = read_json(args.preflight_record)
-    approval = read_json(args.approval)
+def gate(args, digest, bundle):
+    binding = execution_binding(bundle)
+    limits = binding["limits"]
+    preflight_raw = args.preflight_record.read_bytes()
+    approval_raw = args.approval.read_bytes()
+    preflight = json.loads(preflight_raw)
+    approval = json.loads(approval_raw)
+    if not isinstance(preflight, dict) or not isinstance(approval, dict):
+        raise TypeError("Stage B requires JSON objects for preflight and approval")
     projections = (
         preflight.get("estimated_wall_seconds"),
         preflight.get("holdout_projection_seconds"),
     )
+    roles = workload(bundle, REFRESH_MODES)
+    observations = preflight.get("observations", {})
+    peak = preflight.get("peak_rss_bytes")
+    artifacts = preflight.get("estimated_artifact_bytes")
+    disk = preflight.get("available_disk_bytes")
     if (
         preflight.get("schema") != PREFLIGHT_SCHEMA
         or preflight.get("status") != "READY"
         or preflight.get("estimator") != ESTIMATOR
         or preflight.get("timing_bound") != TIMING_BOUND
         or preflight.get("sampling_plan") != list(SAMPLES)
-        or preflight.get("limits") != limits
+        or preflight.get("synthetic_only") is not True
+        or any(
+            preflight.get(key) != bundle["execution_policy"][key]
+            for key in ("safety_multiplier", "fixed_overhead_seconds")
+        )
+        or preflight.get("execution_policy_sha256")
+        != binding["execution_policy_sha256"]
+        or _json_bytes(preflight.get("limits")) != _json_bytes(limits)
+        or preflight.get("source") != bundle["source"]
+        or preflight.get("blockers") != []
+        or preflight.get("resource_stop") is not None
+        or (args.preflight_record.parent / "resource-stop.json").exists()
+        or preflight.get("role_plan") != roles
+        or preflight.get("counts")
+        != operation_counts(roles, bundle["validation_batches"])
+        or not isinstance(observations, dict)
+        or observations.keys() != roles.keys()
+        or any(
+            not isinstance(panel, dict) or panel.keys() != set(SAMPLES)
+            for panel in observations.values()
+        )
+        or type(peak) is not int
+        or not 0 < peak < limits["rss_bytes"]
+        or type(artifacts) is not int
+        or type(disk) is not int
+        or not 0 <= artifacts <= min(limits["artifact_bytes"], disk)
         or any(
             type(seconds) not in {int, float}
             or not 0 < seconds <= limits["wall_seconds"]
@@ -233,7 +284,9 @@ def gate(args, digest, limits):
     if (
         approval.get("schema") != APPROVAL_SCHEMA
         or approval.get("freeze_sha256") != digest
-        or approval.get("preflight_sha256") != sha256_file(args.preflight_record)
+        or approval.get("preflight_sha256") != sha256(preflight_raw).hexdigest()
+        or approval.get("execution_policy_sha256") != binding["execution_policy_sha256"]
+        or _json_bytes(approval.get("limits")) != _json_bytes(limits)
         or approval.get("stage_b_authorized") is not True
         or not isinstance(approval.get("independent_reviewer"), str)
         or not approval["independent_reviewer"].strip()
@@ -241,10 +294,10 @@ def gate(args, digest, limits):
         raise ValueError(
             "Stage B requires recorded independent review and authorization for this freeze and preflight"
         )
-    return sha256_file(args.approval)
+    return sha256(approval_raw).hexdigest()
 
 
-def _invoke(args, operation, root, deadline, seed, arm=None):
+def _invoke(args, operation, root, deadline, seed, arm=None, *, budget=None):
     name = "-".join((operation, str(seed), *([arm] if arm else [])))
     command = [
         sys.executable,
@@ -316,7 +369,10 @@ def _invoke(args, operation, root, deadline, seed, arm=None):
         "hardware_verification": hardware,
         "status": "RESOURCE_STOPPED" if code == 3 else "FAILED" if code else "COMPLETE",
     }
-    _publish_manifest(root / f"worker-{name}.json", record)
+    if budget is None or code == 3:
+        _publish_if_space(root, root / f"worker-{name}.json", record, budget)
+    else:
+        _publish_budgeted(root / f"worker-{name}.json", record, budget)
     return record
 
 
@@ -325,7 +381,10 @@ def _seed_dir(root, phase, seed):
 
 
 def _warm_lock(root, bundle, digest, approval):
-    lock = read_json(root / "warm/lock.json")
+    if (root / "resource-stop.json").exists():
+        raise ResourceStop("scientific execution already recorded a resource stop")
+    path = root / "warm/lock.json"
+    lock = read_json(path)
     if (
         lock["schema"] != WARM_SCHEMA
         or lock["freeze_sha256"] != digest
@@ -346,7 +405,35 @@ def _warm_lock(root, bundle, digest, approval):
             raise ValueError(
                 f"missing exact independent warm-start replay for seed {seed}"
             )
-    return lock
+    completion = read_json(root / "warm/completion.json")
+    binding = execution_binding(bundle)
+    if not all(
+        completion.get(key) == value
+        for key, value in {
+            **binding,
+            "freeze_sha256": digest,
+            "approval_sha256": approval,
+            "warm_lock_sha256": sha256_file(path),
+        }.items()
+    ):
+        raise ValueError(
+            "warm-start completion differs from the authorized execution policy"
+        )
+    elapsed = completion["elapsed_seconds"]
+    execution_deadline(0, binding["limits"], elapsed)
+    return {**lock, "elapsed_seconds": elapsed}
+
+
+def _phase_deadline(record, identity, warm_elapsed=0):
+    if any(record.get(key) != val for key, val in identity.items()):
+        raise ValueError("worker phase differs from the authorized execution policy")
+    started = record["started"]
+    deadline = execution_deadline(started, identity["limits"], warm_elapsed)
+    if started > perf_counter() or deadline != record.get("deadline"):
+        raise ValueError(
+            "worker phase deadline differs from the aggregate execution clock"
+        )
+    return deadline
 
 
 def _warm_model(root, bundle, digest, inputs, seed, lock):
@@ -421,23 +508,36 @@ def _load_shared(folder, warm_sha):
 
 def _worker(args, config):
     operation, root, seed = args.operation, args.root, args.seed
-    budget = ResourceBudget(root, config["limits"], args.deadline)
-    budget.check()
+    if _historical_output(root.resolve()):
+        raise ValueError("archived result directories are read-only")
     name = "-".join((operation, str(seed), *([args.arm] if args.arm else [])))
     with _record_hardware(root / f"hardware-{name}.json") as hardware:
         bundle, digest, inputs = verified(args, config, hardware_receipt=hardware)
-    budget.check()
     if seed not in config["initialization_seeds"]:
         raise ValueError("worker seed outside the scientific cohort")
-    approval = gate(args, digest, config["limits"])
-    lock = (
-        None
-        if operation in {"warm", "warm-replay"}
-        else _warm_lock(root, bundle, digest, approval)
+    approval = gate(args, digest, bundle)
+    binding = execution_binding(bundle)
+    warm = operation in {"warm", "warm-replay"}
+    lock = None if warm else _warm_lock(root, bundle, digest, approval)
+    deadline = _phase_deadline(
+        read_json(root / ("warm/started.json" if warm else "started.json")),
+        {**binding, "freeze_sha256": digest, "approval_sha256": approval},
+        0 if warm else lock["elapsed_seconds"],
     )
-    return _execute_role(
+    if args.deadline != deadline:
+        raise ValueError(
+            "worker deadline differs from the authorized supervisor deadline"
+        )
+    budget = ResourceBudget(root, binding["limits"], deadline)
+    budget.check()
+    budget.check_artifacts()
+    code = _execute_role(
         bundle, digest, inputs, root, budget, operation, seed, args.arm, lock
     )
+    if code == 0:
+        budget.check()
+        budget.check_artifacts()
+    return code
 
 
 def _execute_role(
@@ -746,8 +846,6 @@ def _benchmark_worker(args, config):
             or plan["diagnostic_only"] is not args.diagnostic_only
         ):
             raise ValueError("benchmark worker differs from predeclared plan")
-        budget = ResourceBudget(root, config["limits"], args.deadline)
-        budget.check()
         with _record_hardware(
             root / "receipts" / f"{sample}-{role}.hardware.json"
         ) as hardware:
@@ -757,11 +855,33 @@ def _benchmark_worker(args, config):
                     config, bundle["runtime"], hardware_receipt=hardware
                 )
                 source = _benchmark_source(bundle)
+                bundle = {**bundle, **load_execution_fields(ROOT, bundle["config"])}
             else:
                 bundle, digest, _ = verified(args, config, hardware_receipt=hardware)
                 source = bundle["source"]
         if digest != plan["freeze_sha256"] or source != plan["source"]:
             raise ValueError("benchmark source or freeze changed while measuring")
+        binding = execution_binding(bundle)
+        if args.diagnostic_only:
+            expected_deadline = plan["started"] + DIAGNOSTIC_SECONDS
+            deadline_matches = (
+                math.isfinite(args.deadline)
+                and args.deadline <= expected_deadline
+                and args.deadline <= perf_counter() + DIAGNOSTIC_WORKER_SECONDS
+            )
+        else:
+            expected_deadline = _phase_deadline(plan, binding)
+            deadline_matches = args.deadline == expected_deadline
+        if (
+            not deadline_matches
+            or expected_deadline != plan["deadline"]
+            or any(plan.get(key) != value for key, value in binding.items())
+        ):
+            raise ValueError(
+                "benchmark worker and preflight supervisor limits disagree"
+            )
+        budget = ResourceBudget(root, binding["limits"], args.deadline)
+        budget.check()
         if role == "supervisor":
             code = 0
         else:
@@ -949,13 +1069,16 @@ def _historical_output(path):
     )
 
 
-def _preflight(args, bundle, digest, *, diagnostic_only):
+def _preflight(args, bundle, digest, *, diagnostic_only, started=None):
+    started = perf_counter() if started is None else started
     root = args.output.resolve()
     if diagnostic_only and not root.is_relative_to(DIAGNOSTICS):
         raise ValueError(f"diagnose-preflight output must be below {DIAGNOSTICS}")
     if _historical_output(root):
         raise ValueError("archived result directories are read-only")
     config = bundle["config"]
+    binding = execution_binding(bundle)
+    limits = binding["limits"]
     roles = workload(bundle, REFRESH_MODES)
     archive, archive_digest = read_freeze(REFERENCE_V4, historical=True)
     if archive["schema"] != V4_SCHEMA:
@@ -965,6 +1088,12 @@ def _preflight(args, bundle, digest, *, diagnostic_only):
     root.parent.mkdir(parents=True, exist_ok=True)
     root.mkdir()
     (root / "receipts").mkdir()
+    deadline = (
+        started + DIAGNOSTIC_SECONDS
+        if diagnostic_only
+        else execution_deadline(started, limits)
+    )
+    budget = ResourceBudget(root, limits, deadline)
     _publish_manifest(
         root / "plan.json",
         {
@@ -981,17 +1110,14 @@ def _preflight(args, bundle, digest, *, diagnostic_only):
             if diagnostic_only
             else None,
             "timing_bound": TIMING_BOUND,
-            "limits": config["limits"],
+            **binding,
+            "started": started,
+            "deadline": deadline,
             "safety_multiplier": config["preflight"]["safety_multiplier"],
             "fixed_overhead_seconds": config["preflight"]["fixed_overhead_seconds"],
             "declared_at_utc": datetime.now(UTC).isoformat(),
         },
     )
-    started = perf_counter()
-    deadline = started + (
-        DIAGNOSTIC_SECONDS if diagnostic_only else config["limits"]["wall_seconds"]
-    )
-    budget = ResourceBudget(root, config["limits"], deadline)
     samples = {}
     stopped = None
     try:
@@ -1065,10 +1191,19 @@ def _preflight(args, bundle, digest, *, diagnostic_only):
         resource_stop=stopped,
         synthetic_only=True,
     )
-    if stopped:
+    receipt = root / "preflight.json"
+    if stopped is None:
+        try:
+            _publish_budgeted(receipt, result, budget, terminal=True)
+        except ResourceStop as exc:
+            if receipt.exists():
+                return _resource_stopped(root, binding, digest, exc, budget)
+            stopped = str(exc)
+    if stopped is not None:
         result["status"] = "BLOCKED"
         result["blockers"].append(stopped)
-    _publish_manifest(root / "preflight.json", result)
+        result["resource_stop"] = stopped
+        _publish_if_space(root, receipt, result, budget)
     emit(
         {
             key: value
@@ -1080,45 +1215,111 @@ def _preflight(args, bundle, digest, *, diagnostic_only):
     return 0 if result["status"] == "READY" else 3
 
 
+def _publish_budgeted(path, record, budget, *, terminal=False):
+    raw = _json_bytes(record)
+    # Keep space for a stop receipt if terminal publication overruns its deadline.
+    budget.check(publication_bytes=len(raw) + (STOP_RECEIPT_BYTES if terminal else 0))
+    digest = _atomic_publish(path, lambda stream: stream.write(raw))
+    budget.check()
+    budget.check_artifacts()
+    return digest
+
+
+def _publish_if_space(root, path, record, budget):
+    if budget is None or (
+        (size := len(_json_bytes(record))) <= shutil.disk_usage(root).free
+        and tree_bytes(root) + size <= budget.limits["artifact_bytes"]
+    ):
+        _publish_manifest(path, record)
+
+
+def _resource_stopped(root, binding, digest, exc, budget):
+    record = {
+        "schema": RUN_SCHEMA,
+        **binding,
+        "freeze_sha256": digest,
+        "status": "RESOURCE_STOPPED",
+        "reason": str(exc).encode("ascii", "backslashreplace").decode()[:160],
+    }
+    _publish_if_space(root, root / "resource-stop.json", record, budget)
+    emit(record)
+    return 3
+
+
+def _execution_identity(bundle, digest, approval):
+    return {
+        **execution_binding(bundle),
+        "freeze_sha256": digest,
+        "approval_sha256": approval,
+    }
+
+
 def _prepare_warm(args, bundle, digest, started):
     config = bundle["config"]
-    approval = gate(args, digest, config["limits"])
-    root = args.output
+    approval = gate(args, digest, bundle)
+    identity = _execution_identity(bundle, digest, approval)
+    root = args.output.resolve()
+    if _historical_output(root):
+        raise ValueError("archived result directories are read-only")
     root.parent.mkdir(parents=True, exist_ok=True)
     root.mkdir()
     for phase in ("warm", "warm-replay"):
         (root / phase).mkdir()
-    deadline = started + config["limits"]["wall_seconds"]
+    deadline = execution_deadline(started, identity["limits"])
+    budget = ResourceBudget(root, identity["limits"], deadline)
     seeds = {}
-    for seed in config["initialization_seeds"]:
-        for operation in ("warm", "warm-replay"):
-            job = _invoke(args, operation, root, deadline, seed)
-            if job["exit_code"]:
-                emit(job)
-                return job["exit_code"]
-        seeds[str(seed)] = read_json(_seed_dir(root, "warm", seed) / "warm.json")
-    for field in ("initial_model_sha256",):
-        if len({row[field] for row in seeds.values()}) != len(seeds):
+    try:
+        _publish_budgeted(
+            root / "warm/started.json",
+            {**identity, "started": started, "deadline": deadline},
+            budget,
+        )
+        for seed in config["initialization_seeds"]:
+            for operation in ("warm", "warm-replay"):
+                budget.check()
+                job = _invoke(args, operation, root, deadline, seed, budget=budget)
+                if job["exit_code"] == 3:
+                    raise ResourceStop(
+                        job["reason"] or "warm worker reached a resource ceiling"
+                    )
+                if job["exit_code"]:
+                    emit(job)
+                    return job["exit_code"]
+            seeds[str(seed)] = read_json(_seed_dir(root, "warm", seed) / "warm.json")
+        if len({row["initial_model_sha256"] for row in seeds.values()}) != len(seeds):
             raise ValueError("warm starts are not independently initialized")
-    _publish_manifest(
-        root / "warm/lock.json",
-        {
-            "schema": WARM_SCHEMA,
-            "freeze_sha256": digest,
-            "approval_sha256": approval,
-            "sealed_at_utc": datetime.now(UTC).isoformat(),
-            "seeds": seeds,
-            "elapsed_seconds": perf_counter() - started,
-        },
-    )
+        lock_sha = _publish_budgeted(
+            root / "warm/lock.json",
+            {
+                "schema": WARM_SCHEMA,
+                **identity,
+                "sealed_at_utc": datetime.now(UTC).isoformat(),
+                "seeds": seeds,
+            },
+            budget,
+        )
+        _publish_budgeted(
+            root / "warm/completion.json",
+            {
+                **identity,
+                "warm_lock_sha256": lock_sha,
+                "elapsed_seconds": perf_counter() - started,
+                "peak_supervisor_rss_bytes": budget_peak(),
+            },
+            budget,
+            terminal=True,
+        )
+    except ResourceStop as exc:
+        return _resource_stopped(root, identity, digest, exc, budget)
     return 0
 
 
-def _record_run_worker_failure(root, plan, job, digest):
+def _record_run_worker_failure(root, plan, job, digest, budget):
     folder = root / "runs" / plan["id"]
     if job["exit_code"] and not (folder / "result.json").is_file():
         folder.mkdir(exist_ok=True)
-        _publish_manifest(
+        _publish_if_space(
+            root,
             folder / "worker-failure.json",
             {
                 "schema": RUN_SCHEMA,
@@ -1130,28 +1331,33 @@ def _record_run_worker_failure(root, plan, job, digest):
                 "phase": "isolated worker",
                 "reason": job["reason"],
             },
+            budget,
         )
 
 
 def _cohort(args, bundle, digest, started):
     config = bundle["config"]
-    approval = gate(args, digest, config["limits"])
-    root = args.output
+    approval = gate(args, digest, bundle)
+    identity = _execution_identity(bundle, digest, approval)
+    root = args.output.resolve()
+    if _historical_output(root):
+        raise ValueError("archived result directories are read-only")
     lock = _warm_lock(root, bundle, digest, approval)
-    deadline = started + config["limits"]["wall_seconds"] - lock["elapsed_seconds"]
+    deadline = execution_deadline(started, identity["limits"], lock["elapsed_seconds"])
     (root / "runs").mkdir()
     (root / "shared").mkdir()
     (root / "replay").mkdir()
-    budget = ResourceBudget(root, config["limits"], deadline)
-    _publish_manifest(
-        root / "started.json",
-        {"schema": RUN_SCHEMA, "freeze_sha256": digest, "status": "RUNNING"},
-    )
+    budget = ResourceBudget(root, identity["limits"], deadline)
     jobs = []
     try:
+        _publish_budgeted(
+            root / "started.json",
+            {**identity, "started": started, "deadline": deadline, "status": "RUNNING"},
+            budget,
+        )
         for seed in config["initialization_seeds"]:
             budget.check()
-            ready = _invoke(args, "share", root, deadline, seed)
+            ready = _invoke(args, "share", root, deadline, seed, budget=budget)
             jobs.append(ready)
             if ready["exit_code"] == 3:
                 raise ResourceStop(ready["reason"])
@@ -1166,9 +1372,11 @@ def _cohort(args, bundle, digest, started):
                         "reason": f"shared step-0 calibration failed: {ready['reason']}",
                     }
                 else:
-                    job = _invoke(args, "arm", root, deadline, seed, arm["id"])
+                    job = _invoke(
+                        args, "arm", root, deadline, seed, arm["id"], budget=budget
+                    )
                 jobs.append(job)
-                _record_run_worker_failure(root, base, job, digest)
+                _record_run_worker_failure(root, base, job, digest, budget)
                 if job["exit_code"] == 3:
                     raise ResourceStop(
                         job["reason"]
@@ -1178,53 +1386,67 @@ def _cohort(args, bundle, digest, started):
             if arm["mode"] in REFRESH_MODES:
                 budget.check()
                 job = _invoke(
-                    args, "replay", root, deadline, config["replay"]["seed"], arm["id"]
+                    args,
+                    "replay",
+                    root,
+                    deadline,
+                    config["replay"]["seed"],
+                    arm["id"],
+                    budget=budget,
                 )
                 jobs.append(job)
                 if job["exit_code"] == 3:
                     raise ResourceStop(
                         job["reason"] or "replay reached a frozen resource ceiling"
                     )
-    except ResourceStop as exc:
-        _publish_manifest(
-            root / "resource-stop.json",
-            {"schema": RUN_SCHEMA, "status": "RESOURCE_STOPPED", "reason": str(exc)},
+        evidence = audit_results(bundle, digest, root, check=budget.check)
+        _publish_budgeted(root / "audit.json", evidence, budget)
+        _publish_budgeted(
+            root / "report.json", report_results(bundle, evidence), budget
         )
-    evidence = audit_results(bundle, digest, root)
-    _publish_manifest(root / "audit.json", evidence)
-    _publish_manifest(root / "report.json", report_results(bundle, evidence))
-    _publish_manifest(
-        root / "session.json",
-        {
-            "schema": RUN_SCHEMA,
-            "freeze_sha256": digest,
-            "workers": jobs,
-            "warm_elapsed_seconds": lock["elapsed_seconds"],
-            "continuation_session_seconds": perf_counter() - started,
-            "artifact_bytes_before_session_record": tree_bytes(root),
-        },
-    )
+        _publish_budgeted(
+            root / "session.json",
+            {
+                "schema": RUN_SCHEMA,
+                **identity,
+                "workers": jobs,
+                "warm_elapsed_seconds": lock["elapsed_seconds"],
+                "continuation_session_seconds": perf_counter() - started,
+                "peak_supervisor_rss_bytes": budget_peak(),
+                "artifact_bytes_before_session_record": tree_bytes(root),
+            },
+            budget,
+            terminal=True,
+        )
+        if not audit_execution_resources(bundle, digest, root)["compliant"]:
+            raise ResourceStop(
+                "final resource evidence is incomplete or exceeds the execution policy"
+            )
+        budget.check()
+        budget.check_artifacts()
+    except ResourceStop as exc:
+        return _resource_stopped(root, identity, digest, exc, budget)
     emit(evidence["status_counts"])
-    if (
-        (root / "resource-stop.json").is_file()
-        or perf_counter() >= deadline
-        or tree_bytes(root) > config["limits"]["artifact_bytes"]
-    ):
-        return 3
     return 0 if evidence["status_counts"]["COMPLETE"] == config["expected_runs"] else 2
 
 
-def main():
-    started = perf_counter()
+def main(started=None):
+    started = perf_counter() if started is None else started
     args = arguments()
     try:
         config = load_config()
         if args.command in {"audit-results", "report"}:
             bundle, digest = read_freeze(args.bundle, historical=True)
             result = audit_results(bundle, digest, args.cohort)
+            if bundle["schema"] == FREEZE_SCHEMA:
+                result["resource_compliance"] = audit_execution_resources(
+                    bundle, digest, args.cohort
+                )
             if args.command == "report":
                 result = report_results(bundle, result)
             if args.output:
+                if _historical_output(args.output.resolve()):
+                    raise ValueError("archived result directories are read-only")
                 if args.output.exists():
                     raise FileExistsError(
                         f"report output already exists: {args.output}"
@@ -1238,7 +1460,10 @@ def main():
             return _benchmark_worker(args, config)
         if args.command == "diagnose-preflight":
             bundle, digest = read_freeze(REFERENCE_V4, historical=True)
-            return _preflight(args, bundle, digest, diagnostic_only=True)
+            bundle = {**bundle, **load_execution_fields(ROOT, bundle["config"])}
+            return _preflight(
+                args, bundle, digest, diagnostic_only=True, started=started
+            )
         if args.command == "_worker":
             return _worker(args, config)
         if args.command == "inspect":
@@ -1303,7 +1528,9 @@ def main():
             )
             return 0
         if args.command == "preflight":
-            return _preflight(args, bundle, digest, diagnostic_only=False)
+            return _preflight(
+                args, bundle, digest, diagnostic_only=False, started=started
+            )
         if args.command == "prepare-warm-starts":
             return _prepare_warm(args, bundle, digest, started)
         return _cohort(args, bundle, digest, started)
@@ -1320,4 +1547,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(PROCESS_STARTED))
