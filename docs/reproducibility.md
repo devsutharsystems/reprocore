@@ -101,3 +101,52 @@ PYTHONPATH="$PWD" .venv/bin/python scripts/audit_memory_accuracy_tradeoff.py --c
 [Research summary](research_summary.md) ·
 [Task 017 assessment](task017_research_assessment.md) ·
 [Task 019 tradeoffs and evidence scope](task019_tradeoff_and_release_readiness.md)
+
+## Task 025B public record audit
+
+From the repository root, use the standard-library auditor to verify file
+digests, 36 run identities, 180 validation observations, paired effects at
+steps 40 and 80, the rank/reset and byte ledgers, timing reconciliation, and the
+failed advancement rule. The audit requires only the seven exported CSV and
+JSON files and the script.
+
+```sh
+python3 -I scripts/audit_task026_evidence.py
+```
+
+A successful audit returns `"status": "PASS"` and
+`"scientific_advancement": "FAILED"`. The prior external reviewer independently
+recomputed archived record-level results and reviewed five receipts reporting
+exact continuation recovery. The Task 025B local verification recorded logical
+equality of the designated checkpoint payloads. External tensor comparison
+remains unverified. [Public export and provenance index](evidence/README.md#task-025b-v6-derived-evidence)
+
+## Task 025B local archive audit
+
+Use a separate clean checkout of frozen commit
+`337371e59848339928f5b0dd6311d3141d61e9bf`. Restore access to the original
+local-only v6 archive and retain its verified inputs, worker receipts,
+checkpoint manifests and payloads, replay records, and resource logs.
+Use Python 3.12 with the project dependencies. The original numerical
+execution used Apple M2 arm64 CPU, FP32, PyTorch 2.15.0, NumPy 2.5.5, two
+intra-op threads and one inter-op thread. Keep the seal's exact runtime
+record with the archive. From the frozen checkout root, set `v6_archive`
+to the absolute path of the retained v6 directory and run:
+
+```sh
+export PYTHONPATH="$PWD"
+python scripts/run_dynamic_allocation_study.py \
+  --bundle "$v6_archive/inputs" audit-results --cohort "$v6_archive/cohort"
+python scripts/run_dynamic_allocation_study.py \
+  --bundle "$v6_archive/inputs" report --cohort "$v6_archive/cohort"
+```
+
+These commands read saved records and verify recorded checkpoint hashes.
+They require zero corpus access and execute zero training updates. Stronger
+tensor-level review additionally requires authorized access to the original
+and recovered checkpoint payloads, their boundary manifests, and the pinned
+CPU environment. A reviewer can compare the saved logical payloads and
+record the scope without exercising the optimizer. The official test shard
+remains outside the study and both audit workflows.
+[Checkpoint contract](task024_dynamic_optimizer_and_recovery.md#checkpoint-restore-and-failure-handling) ·
+[Task 026 review decision](task026_release_decision.md)

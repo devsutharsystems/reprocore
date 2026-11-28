@@ -3,17 +3,30 @@
 ReproCore studies whether recurrent gradient directions can guide the use of a
 limited optimizer-state budget in a language model.
 
+**The v0.2.0 research advancement criterion failed.** Task 025B completed all
+36 continuations across four seeds. Dynamic reproducibility moved ranks, with
+lower step-80 loss on 2/4 seeds against fixed reproducibility and 3/4 against
+rank-4 refit. The preregistered rule required at least 3/4 against each.
+Restarted full AdamW finished lower on all four seeds.
+[Scientific assessment](docs/task026_scientific_assessment.md)
+
+Dynamic reproducibility used **209,088 B** of persistent optimizer tensors,
+**70.18% less** than full AdamW's **701,072 B**. Fixed reproducibility and
+rank-4 refit also used 209,088 B. These totals cover persistent optimizer
+tensors. [Public evidence](docs/evidence/README.md#task-025b-v6-derived-evidence)
+
 The research code measures gradient-subspace overlap and held-out gradient
-energy in a tiny decoder-only Transformer. Its two dense FP32 CPU optimizer
+energy in a tiny decoder-only Transformer. Its two fixed dense FP32 CPU optimizer
 prototypes keep Adam-style moments inside a fixed left subspace. One stores a
 second moment per projected coordinate, and the other shares a second moment
 across the coordinates in each column. Both support a first-order residual
-update and use ordinary AdamW for unselected parameters. The experiment
+update and use ordinary AdamW for unselected parameters. A separate experimental
+CPU optimizer evaluates dynamic allocation and basis refresh. The experiment
 infrastructure includes seeded data ordering, frozen protocols, state-byte
 accounting, and checkpoint verification and replay under matched CPU settings.
 [Optimizer API](docs/optimizer_api.md) · [Research summary](docs/research_summary.md)
 
-## Research findings
+## Historical v0.1.0 findings
 
 The WikiText-2 pilot measured recurrent gradient subspaces relative to its
 isotropic null. Reproducibility-aligned directions captured more held-out
@@ -75,7 +88,13 @@ PyTorch 2.15.0 on macOS arm64. The current distribution metadata is `0.1.0`.
    development checkout.
 2. **Synthetic optimizer smoke.** Run the packaged CPU module above, or use the
    source wrapper from the checkout.
-3. **Historical research reproduction.** Inspect the committed configurations,
+3. **Public Task 025B evidence audit.** Run
+   `python3 -I scripts/audit_task026_evidence.py` from the checkout root.
+   The standard-library auditor recomputes the published results from
+   CSV and JSON. The original run used frozen commit
+   `337371e59848339928f5b0dd6311d3141d61e9bf`. The release documentation and
+   public exports were prepared after execution.
+4. **Historical research reproduction.** Inspect the committed configurations,
    reports, derived Task 018 tables and Task 019 figures. Paths marked
    **local-only** identify files in the original experiment archives. The
    public release excludes those archives, cached WikiText-2 shards and
@@ -84,25 +103,25 @@ PyTorch 2.15.0 on macOS arm64. The current distribution metadata is `0.1.0`.
 [Verification commands](docs/reproducibility.md) ·
 [Development and historical workflows](docs/experiment_workflows.md) ·
 [Attribution](docs/attribution.md) ·
-[Draft release notes](docs/RELEASE_NOTES_DRAFT.md) ·
-[Release candidate checklist](docs/task021_release_candidate.md)
+[Historical v0.1.0 release notes](docs/RELEASE_NOTES_DRAFT.md) ·
+[Draft v0.2.0 research release notes](docs/release_notes_v0.2.0.md) ·
+[Task 026 release decision](docs/task026_release_decision.md)
 
-The publication plan is a public GitHub repository, `devsutharsystems/reprocore`,
-with proposed tag `v0.1.0`. PyPI publication is deferred.
+Task 026 recommends a versioned source and evidence release subject to
+independent review and owner authorization. Package metadata remains `0.1.0`.
 
 ## Limitations and future work
 
 The measured tradeoff comes from one tiny architecture and corpus under short
 continuations. Full AdamW achieved lower validation loss at both endpoints.
-System-level memory, time to matched quality, and behavior on larger models
-remain unverified. Column-isotropic scaling is equivariant under equivalent
+Task 025B records time to matched quality at its scheduled evaluations.
+System-level memory savings and behavior on larger models remain unverified. Column-isotropic scaling is equivariant under equivalent
 basis rotations in exact arithmetic. The recorded FP32 loss checks passed and
 the strict model-parameter checks failed.
 
-Future experiments could compare additional low-state baselines over longer
-schedules and measure isolated peak memory and time to matched quality. Dynamic
-allocation, basis refresh, state transport and rank redistribution are research
-proposals. The prototypes use fixed bases and ranks.
+Future studies could compare low-state baselines over longer schedules,
+isolate the effects of state resets, and measure peak training memory with
+controlled timing and memory instrumentation.
 [Scientific limitations](docs/research_summary.md#limits-and-future-work)
 
 ## License
